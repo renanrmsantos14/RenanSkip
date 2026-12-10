@@ -7,3 +7,4 @@ local.properties
 !.claude/skills/
 !.claude/hooks/
 !.claude/settings.json
+.verificacao/
