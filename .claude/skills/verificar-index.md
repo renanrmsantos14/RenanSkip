@@ -1,0 +1,1 @@
+- verificar-ambiente-cloud | scripts/cloud-setup.sh, scripts/testa-cloud-setup.sh, .claude/hooks/**, .claude/settings.json, .gitignore, .gitattributes, gradle/wrapper/**, app/build.gradle, .github/workflows/apk.yml | preparo da VM das sessões cloud (JDK 17, Android SDK, Gradle) e o hook SessionStart
