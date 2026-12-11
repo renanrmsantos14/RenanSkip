@@ -129,7 +129,7 @@ public class MainActivity extends Activity {
         how.addView(vDiv, vlp);
         how.addView(keyRow("−", "Anterior", "Vibra 2x"), new LinearLayout.LayoutParams(0, -2, 1));
         col.addView(how, spaced(8));
-        TextView note = text("Segure a tecla. Com a tela 100% apagada: dois toques bem rápidos. Toque simples continua mudando o volume.", 13, muted, false);
+        TextView note = text("Dois toques rápidos na tecla, com a tela acesa ou apagada. Toque simples continua mudando o volume.", 13, muted, false);
         note.setPadding(dp(4), 0, dp(4), dp(28));
         col.addView(note);
 
@@ -212,7 +212,6 @@ public class MainActivity extends Activity {
         java.util.List<String> last = d.subList(Math.max(0, d.size() - 30), d.size());
         diagText.setText(last.isEmpty() ? "Sem eventos ainda." : String.join("\n", last));
         boolean on = prefs.getBoolean(SkipService.KEY_ENABLED, false);
-        boolean adb = LongPress.granted(this);
         boolean battery = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
         boolean running = SkipService.running;
 
@@ -227,17 +226,6 @@ public class MainActivity extends Activity {
             if (!running) errors++;
         }
 
-        boolean lpFailed = on && running && adb && !SkipService.longPressActive;
-        int adbState = lpFailed ? ERR : adb ? OK : WARN;
-        reqs.addView(reqRow(adbState, "Sem mexer no volume",
-                lpFailed ? "Permissão dada, mas não ativou. Reinicie o serviço."
-                        : adb ? "Permissão concedida."
-                        : "Sem ela o volume pisca e volta. Libere uma vez pelo ADB.",
-                lpFailed ? "Reiniciar" : adb ? null : "Copiar ADB",
-                v -> { if (lpFailed) restartService(); else if (!adb) copyAdbCommand(); }));
-        if (adbState == ERR) errors++; else if (adbState == WARN) pending++;
-
-        reqs.addView(divider());
         reqs.addView(reqRow(battery ? OK : WARN, "Bateria sem restrições",
                 battery ? "Liberada." : "O HyperOS pode encerrar o app.",
                 battery ? null : "Liberar",
@@ -260,12 +248,6 @@ public class MainActivity extends Activity {
         dot.setColor(stateFg(state, muted));
         statusDot.setBackground(dot);
         enabled.setOn(on);
-    }
-
-    private void restartService() {
-        stopService(new Intent(this, SkipService.class));
-        SkipService.sync(this);
-        statusDot.postDelayed(this::render, 700);
     }
 
     private int stateFg(int st, int fallback) {
@@ -305,12 +287,6 @@ public class MainActivity extends Activity {
             pressable(r, click);
         }
         return r;
-    }
-
-    private void copyAdbCommand() {
-        String cmd = "adb shell pm grant " + getPackageName() + " " + LongPress.PERMISSION;
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("adb", cmd));
-        Toast.makeText(this, "Comando do ADB copiado", Toast.LENGTH_SHORT).show();
     }
 
     private void checkUpdate() {

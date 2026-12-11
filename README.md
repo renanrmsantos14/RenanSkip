@@ -1,27 +1,17 @@
 # RenanSkip
 
-App Android mínimo (Java puro, sem dependências) para trocar de música segurando o botão de volume com o celular bloqueado. Feito para o Poco X5 Pro (HyperOS/MIUI), funciona em Android 8+.
+App Android mínimo (Java puro, sem dependências) para trocar de música com dois toques rápidos no botão de volume, com o celular bloqueado. Feito para o Poco X5 Pro (HyperOS/MIUI), funciona em Android 8+.
 
-- Segurar **volume +** → próxima faixa
-- Segurar **volume −** → faixa anterior
-- Toque rápido → só muda o volume, como sempre
+- Dois toques rápidos no **volume +** → próxima faixa
+- Dois toques rápidos no **volume −** → faixa anterior
+- Toque simples → só muda o volume, como sempre
 
 ## Como funciona
-### Modo sem mexer no volume (recomendado, libera uma vez pelo ADB)
-Usa o ouvinte de toque longo no volume do próprio Android (`MediaSessionManager.setOnVolumeKeyLongPressListener`, mesma técnica do [Skip Track](https://github.com/Cilenco/skipTrackLongPressVolume)). O sistema aplica o toque curto como volume e só entrega ao app o aperto longo, então segurar não altera o volume. A API é de sistema: o app acessa via [HiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) e precisa desta permissão, dada uma vez:
+Com a tela bloqueada o Android não entrega a tecla de volume a apps comuns, mas o volume de mídia continua mudando e o sistema avisa (`VOLUME_CHANGED_ACTION`). Dois passos na mesma direção com até 250 ms entre eles contam como toque duplo: o app envia `MEDIA_NEXT`/`MEDIA_PREVIOUS`, vibra (1x próxima, 2x anterior) e devolve o volume ao valor de antes do primeiro toque. Vale igual com a tela acesa, no AOD ou 100% apagada.
 
-```
-adb shell pm grant br.renan.renanskip android.permission.SET_VOLUME_KEY_LONG_PRESS_LISTENER
-```
+O "anterior" manda dois comandos quando a faixa provavelmente já passou de 3 s (os players recomeçam a faixa no primeiro). No volume máximo, + não gera mudança e não dispara (o mesmo vale para − no volume zero).
 
-Sem a permissão, o app usa o modo abaixo.
-
-### Modo padrão (sem ADB)
-Com a tela apagada o Android não entrega a tecla de volume a apps comuns, mas o volume de mídia continua mudando e o sistema avisa (`VOLUME_CHANGED_ACTION`). Segurar a tecla gera passos em sequência rápida (auto-repetição); um toque gera um só.
-- toque → volume muda normalmente;
-- segurar (1ª repetição rápida, ~0,5 s) → envia `MEDIA_NEXT`/`MEDIA_PREVIOUS`, vibra (1x próxima, 2x anterior) e devolve o volume ao valor de antes do aperto enquanto a tecla continuar segurada.
-
-O "anterior" manda dois comandos quando a faixa provavelmente já passou de 3 s (os players recomeçam a faixa no primeiro). No volume máximo, segurar + não gera mudança e não dispara.
+O modo "segurar" com o ouvinte de toque longo do sistema (`setOnVolumeKeyLongPressListener`, liberado pelo ADB) foi removido: com a tela 100% apagada o HyperOS não gera auto-repetição, então o gesto passou a ser sempre o toque duplo.
 
 A tentativa com `MediaSession` remota (v0.0.3–v0.0.5) não recebeu as teclas no HyperOS com a tela bloqueada e foi descartada.
 

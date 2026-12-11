@@ -11,7 +11,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
-import android.hardware.display.DisplayManager;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
@@ -21,31 +20,25 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
-import android.view.Display;
 import android.view.KeyEvent;
 
 /**
- * Com a tela 100% apagada o HyperOS não gera auto-repetição das teclas de volume, então
- * "segurar" não existe ali. Nesse estado soltamos o ouvinte de toque longo e usamos o toque
- * duplo bem rápido (DOUBLE_TAP_MS). Com a tela acesa ou no AOD, vale o segurar.
- *
- * Com a tela desligada o Android não entrega o evento da tecla de volume a apps comuns,
- * mas o volume de mídia continua mudando. Segurar a tecla gera mudanças em sequência rápida
- * (auto-repetição); um toque gera uma só. Detectamos a sequência, trocamos a faixa, vibramos
- * e travamos o volume no valor de antes do aperto enquanto a tecla continuar segurada.
+ * Gesto único, com a tela acesa, no AOD ou 100% apagada: dois toques rápidos no volume
+ * (DOUBLE_TAP_MS). O Android não entrega a tecla de volume a apps comuns com a tela
+ * bloqueada, mas o volume de mídia muda e o sistema avisa (VOLUME_CHANGED_ACTION).
+ * Dois passos na mesma direção dentro da janela = toque duplo: trocamos a faixa, vibramos
+ * e devolvemos o volume ao valor de antes do primeiro toque.
  */
 public class SkipService extends Service {
     static final String PREFS = "prefs", KEY_ENABLED = "enabled", KEY_ONLY_LOCKED = "only_locked";
     /** Estado lido pela tela (mesmo processo). */
-    static volatile boolean running, longPressActive;
+    static volatile boolean running;
     private static final String ACTION_VOLUME = "android.media.VOLUME_CHANGED_ACTION";
     private static final String EXTRA_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE";
     private static final String EXTRA_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE";
     private static final String EXTRA_PREV = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE";
 
-    private static final long REPEAT_MS = 250;     // intervalo máximo entre passos da auto-repetição
-    private static final long DOUBLE_TAP_MS = 250; // tela apagada: intervalo máximo entre os dois toques
-    private static final int REPEATS_TO_FIRE = 1;  // 1ª repetição rápida já conta como "segurado"
+    private static final long DOUBLE_TAP_MS = 250; // intervalo máximo entre os dois toques
     private static final long RESTART_WINDOW_MS = 3000; // players recomeçam a faixa se já passou disso
     private static final long SETTLE_MS = 350;     // sem passos por esse tempo = tecla solta
 
@@ -53,15 +46,8 @@ public class SkipService extends Service {
     private AudioManager audio;
     private long lastEvent, ignoreUntil, lastPreviousAt, lastSkipAt;
     private static final long SKIP_GRACE_MS = 5000;
-    private int direction, fastCount, pressStartVolume;
-    private boolean fired, longFired, screenOff;
-    private DisplayManager displays;
-    private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
-        @Override public void onDisplayAdded(int id) { }
-        @Override public void onDisplayRemoved(int id) { }
-        @Override public void onDisplayChanged(int id) { if (id == Display.DEFAULT_DISPLAY) updateDisplay(false); }
-    };
-    private LongPress longPress;
+    private int direction, pressStartVolume;
+    private boolean fired;
     private final Runnable release = this::onRelease;
     private static final long UPDATE_EVERY_MS = 6 * 60 * 60 * 1000L;
     private final Runnable updateCheck = new Runnable() {
@@ -84,32 +70,21 @@ public class SkipService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         audio = getSystemService(AudioManager.class);
-        longPress = LongPress.start(this, handler, this::onLongPress);
         running = true;
-        longPressActive = longPress != null;
-        // sem a permissão do ADB, ou com a tela 100% apagada: detecta pela mudança de volume
         IntentFilter f = new IntentFilter(ACTION_VOLUME);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_EXPORTED);
         else registerReceiver(receiver, f);
-        displays = getSystemService(DisplayManager.class);
-        displays.registerDisplayListener(displayListener, handler);
-        updateDisplay(true);
         handler.postDelayed(updateCheck, 60_000);
         IntentFilter sf = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         sf.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(screenReceiver, sf);
-        Diag.log(this, "serviço iniciou · toque longo=" + (longPress != null) + " · v" + BuildConfig.VERSION_NAME);
+        Diag.log(this, "serviço iniciou · v" + BuildConfig.VERSION_NAME);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         Notification n = buildNotification();
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(1, n);
-        if (longPress == null && LongPress.granted(this)) { // permissão dada pelo ADB com o serviço rodando
-            longPress = LongPress.start(this, handler, this::onLongPress);
-            longPressActive = longPress != null;
-            updateDisplay(true);
-        }
         return START_STICKY;
     }
 
@@ -117,51 +92,12 @@ public class SkipService extends Service {
         Diag.log(this, "serviço parou");
         unregisterReceiver(screenReceiver);
         running = false;
-        longPressActive = false;
-        displays.unregisterDisplayListener(displayListener);
-        if (longPress != null) longPress.stop();
         unregisterReceiver(receiver);
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
-    /** Tela 100% apagada (não AOD): solta o ouvinte para o volume mudar já ao apertar. */
-    private void updateDisplay(boolean force) {
-        Display d = displays.getDisplay(Display.DEFAULT_DISPLAY);
-        boolean off = d != null && d.getState() == Display.STATE_OFF;
-        if (off == screenOff && !force) return; // brilho etc. também disparam
-        screenOff = off;
-        boolean ok = longPress == null || longPress.setEnabled(!off);
-        Diag.log(this, (off ? "tela 100% apagada → toque duplo" : "tela acesa/AOD → segurar") + (ok ? "" : " · falha ao trocar ouvinte"));
-    }
-
     @Override public IBinder onBind(Intent intent) { return null; }
-
-    /** Modo toque longo: o sistema só entrega o aperto longo; o volume não muda. */
-    private boolean onLongPress(KeyEvent e) {
-        boolean handled = handleLongPress(e);
-        Diag.log(this, "tecla " + (e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP ? "+" : "−")
-                + (e.getAction() == KeyEvent.ACTION_DOWN ? " desceu" : " subiu") + " rep=" + e.getRepeatCount()
-                + " atraso=" + (SystemClock.uptimeMillis() - e.getEventTime()) + "ms"
-                + " música=" + audio.isMusicActive() + " permitido=" + allowedNow()
-                + (handled ? " → tratou" : " → volume"));
-        return handled;
-    }
-
-    private boolean handleLongPress(KeyEvent e) {
-        if (e.getAction() == KeyEvent.ACTION_UP) { boolean was = longFired; longFired = false; return was; }
-        if (longFired) return true; // repetições do mesmo aperto, mesmo com o player trocando de faixa
-        long now = SystemClock.elapsedRealtime();
-        // logo após trocar, o player para por um instante e isMusicActive() fica falso
-        boolean playing = audio.isMusicActive() || now - lastSkipAt < SKIP_GRACE_MS;
-        if (!playing || !allowedNow()) return false;
-        longFired = true;
-        lastSkipAt = now;
-        boolean next = e.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP;
-        if (next) sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); else previous();
-        vibrate(next);
-        return true;
-    }
 
     private void onVolume(Intent i) {
         if (i.getIntExtra(EXTRA_TYPE, -1) != AudioManager.STREAM_MUSIC) return;
@@ -170,9 +106,8 @@ public class SkipService extends Service {
         if (value < 0 || prev < 0 || value == prev) return;
         long now = SystemClock.elapsedRealtime();
         if (now < ignoreUntil) return; // mudança feita por nós mesmos
-        if (longPress != null && !screenOff) return; // tela acesa/AOD: o ouvinte de toque longo cuida
 
-        if (fired) { // tecla ainda segurada após disparar: desfaz cada passo na hora
+        if (fired) { // passos logo após disparar (ex.: tecla segurada): desfaz cada um na hora
             if (value == pressStartVolume) return; // é o nosso próprio ajuste
             lastEvent = now;
             lockVolume();
@@ -183,14 +118,13 @@ public class SkipService extends Service {
 
         int d = Integer.signum(value - prev);
         long gap = now - lastEvent;
-        boolean fast = d == direction && gap <= (screenOff ? DOUBLE_TAP_MS : REPEAT_MS);
-        if (screenOff) Diag.log(this, "toque " + (d > 0 ? "+" : "−") + " intervalo=" + gap + "ms" + (fast ? " → duplo" : ""));
-        if (!fast) pressStartVolume = prev; // 1º toque (ou 1º passo): volume a restaurar
-        fastCount = fast ? fastCount + 1 : 0;
+        boolean fast = d == direction && gap <= DOUBLE_TAP_MS;
+        Diag.log(this, "toque " + (d > 0 ? "+" : "−") + " intervalo=" + gap + "ms" + (fast ? " → duplo" : ""));
+        if (!fast) pressStartVolume = prev; // 1º toque: volume a restaurar
         direction = d;
         lastEvent = now;
 
-        if (fastCount >= REPEATS_TO_FIRE && allowedNow()) {
+        if (fast && allowedNow()) {
             fired = true;
             lockVolume();
             if (d > 0) sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); else previous();
@@ -214,7 +148,7 @@ public class SkipService extends Service {
         ignoreUntil = SystemClock.elapsedRealtime() + 300;
         if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) != pressStartVolume) lockVolume();
         fired = false;
-        fastCount = 0;
+        direction = 0; // o próximo toque começa um novo par
     }
 
     /** Players recomeçam a faixa no "anterior" se ela já passou de ~3 s; aí mandamos dois. */
@@ -246,7 +180,7 @@ public class SkipService extends Service {
         return new Notification.Builder(this, "svc")
                 .setSmallIcon(android.R.drawable.ic_media_next)
                 .setContentTitle("RenanSkip ativo")
-                .setContentText("Segure (ou, com a tela apagada, toque 2× rápido) volume + / −")
+                .setContentText("Toque 2× rápido no volume + / −")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .build();
