@@ -19,15 +19,14 @@ abre() { adb shell am start -W -n "$PKG/.MainActivity" >/dev/null; sleep 2; }
 sai() { adb shell input keyevent KEYCODE_HOME; sleep 3; }
 mata() { ANTES="$(pid)"; adb shell kill -9 "$ANTES"; }
 
-guarda() {
+falha() { echo "::error::$1"; exit 1; }
+# Ao sair, com sucesso ou não: guarda os registros do app e despeja a pasta no log do job.
+# A VM das sessões cloud não baixa artefato do Actions (o host do arquivo é barrado pela rede dela);
+# scripts/prova-do-log.sh tira os arquivos do log.
+fim() {
   diag > "$OUT/diag.txt"
   adb shell run-as "$PKG" cat files/quedas.txt > "$OUT/quedas.txt" 2>/dev/null || true
   adb logcat -d -s AndroidRuntime:E RenanSkip:D > "$OUT/logcat.txt" 2>/dev/null || true
-}
-falha() { echo "::error::$1"; guarda; exit 1; }
-# A VM das sessões cloud não baixa artefato do Actions (o host do arquivo é barrado pela rede dela):
-# prints e registros vão também para o log do job, de onde scripts/prova-do-log.sh os tira.
-despeja() {
   echo "::group::provas em base64 (scripts/prova-do-log.sh extrai)"
   for f in "$OUT"/*.png "$OUT"/*.txt; do
     [ -f "$f" ] || continue
@@ -37,7 +36,7 @@ despeja() {
   done
   echo "::endgroup::"
 }
-trap despeja EXIT
+trap fim EXIT
 espera() { # descrição, segundos, condição…
   local d="$1" t="$2"; shift 2
   for _ in $(seq "$t"); do if "$@"; then echo "ok: $d"; return 0; fi; sleep 1; done
@@ -84,7 +83,8 @@ print 3-diagnostico
 
 # 3. Serviço parado pelo sistema: o alarme do vigia está agendado e o caminho dele religa.
 sai
-adb shell am stopservice "$PKG/.SkipService" >/dev/null
+# `am stopservice` devolve erro mesmo quando para o serviço (AOSP); quem confere é a espera abaixo.
+adb shell am stopservice "$PKG/.SkipService" >/dev/null 2>&1 || true
 espera "serviço parado" 15 tem 'serviço parou'
 ALARMES="$(adb shell dumpsys alarm)"
 grep -q "$PKG.VIGIA" <<<"$ALARMES" || falha "alarme do vigia não está agendado"
@@ -111,4 +111,3 @@ for _ in $(seq 90); do if voltou; then RESULTADO="voltou"; break; fi; sleep 1; d
 } | tee "$OUT/resumo.txt"
 abre
 print 5-depois-sem-liberacao
-guarda
