@@ -23,10 +23,7 @@ tela() {
 centro() { # trecho do nó procurado → "x y" do centro do primeiro que casa
   python3 - "$OUT/ui.xml" "$1" <<'PY' || true
 import re, sys
-try:
-    xml = open(sys.argv[1], encoding="utf-8").read()
-except OSError:
-    xml = ""
+xml = open(sys.argv[1], encoding="utf-8").read()
 for no in re.findall(r"<node [^>]*>", xml):
     b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', no)
     if sys.argv[2] in no and b:
@@ -84,14 +81,8 @@ sleep 3
 adb wait-for-device
 
 # 1. Liga o serviço tocando no interruptor (o primeiro nó marcável da tela).
-XY=""
-for _ in $(seq 10); do
-  abre
-  XY="$(centro 'checkable="true"')"
-  [ -n "$XY" ] && break
-  sleep 2
-done
-[ -n "$XY" ] || falha "interruptor não encontrado na tela"
+acha() { abre; XY="$(centro 'checkable="true"')"; [ -n "$XY" ]; }
+espera "interruptor na tela" 10 acha
 # shellcheck disable=SC2086
 adb shell input tap $XY
 espera "serviço em primeiro plano" 30 servico_vivo
@@ -125,12 +116,8 @@ espera "serviço religado pelo caminho do vigia" 30 tem 'serviço iniciou .* via
 # 4. Economia de energia ligada e bateria sem liberação: a tela acusa e o registro anota.
 adb shell cmd battery unplug
 # A economia só liga fora da tomada, e o sistema leva um instante para notar que saiu dela.
-for _ in $(seq 10); do
-  adb shell cmd power set-mode 1 >/dev/null
-  sleep 1
-  tem 'economia de energia ligou' && break
-done
-espera "troca da economia registrada" 5 tem 'economia de energia ligou'
+liga_economia() { adb shell cmd power set-mode 1 >/dev/null; tem 'economia de energia ligou'; }
+espera "troca da economia registrada" 15 liga_economia
 adb shell dumpsys deviceidle whitelist "-$PKG" >/dev/null
 abre
 print 4-economia-sem-liberacao
