@@ -18,7 +18,6 @@ import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.SpannableStringBuilder;
 import android.text.style.ForegroundColorSpan;
@@ -103,7 +102,7 @@ public class MainActivity extends Activity {
         sRow.addView(sText, new LinearLayout.LayoutParams(0, -2, 1));
         enabled = new Toggle(prefs.getBoolean(SkipService.KEY_ENABLED, false), on -> {
             prefs.edit().putBoolean(SkipService.KEY_ENABLED, on).apply();
-            SkipService.sync(this);
+            SkipService.sync(this, "app");
             render();
             statusDot.postDelayed(this::render, 700); // o serviço sobe em seguida
         });
@@ -165,7 +164,7 @@ public class MainActivity extends Activity {
         TextView copy = text("Copiar", 13, ink, true);
         copy.setPadding(dp(12), dp(6), dp(12), dp(6));
         pressable(copy, v -> {
-            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("diag", String.join("\n", Diag.read(this))));
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("diag", Diag.relatorio(this, Quedas.ler(this), Integer.MAX_VALUE)));
             Toast.makeText(this, "Diagnóstico copiado", Toast.LENGTH_SHORT).show();
         });
         TextView clear = text("Limpar", 13, muted, true);
@@ -198,7 +197,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        SkipService.sync(this);
+        SkipService.sync(this, "app");
         render();
         statusDot.postDelayed(this::render, 700);
         checkUpdate();
@@ -206,35 +205,45 @@ public class MainActivity extends Activity {
 
     private static final int OK = 0, WARN = 1, ERR = 2, INFO = 3;
 
-    /** Estado + requisitos. Conta como problema só o que dá para detectar (Autostart não dá). */
+    /** Estado + requisitos. Conta como problema só o que dá para detectar. */
     private void render() {
-        java.util.List<String> d = Diag.read(this);
-        java.util.List<String> last = d.subList(Math.max(0, d.size() - 30), d.size());
-        diagText.setText(last.isEmpty() ? "Sem eventos ainda." : String.join("\n", last));
+        java.util.List<String> quedas = Quedas.ler(this);
+        diagText.setText(Diag.relatorio(this, quedas, 30));
         boolean on = prefs.getBoolean(SkipService.KEY_ENABLED, false);
-        boolean battery = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+        boolean battery = Sistema.bateriaLiberada(this), economia = Sistema.economia(this);
+        Boolean autostart = Sistema.autostart(this);
         boolean running = SkipService.running;
 
         reqs.removeAllViews();
         int errors = 0, pending = 0;
 
         if (on) {
+            int caiu = Quedas.em24h(quedas, System.currentTimeMillis());
             reqs.addView(reqRow(running ? OK : ERR, "Serviço",
-                    running ? "Rodando." : "Parado.",
-                    running ? null : "Reiniciar", v -> { SkipService.sync(this); statusDot.postDelayed(this::render, 700); }));
+                    !running ? "Parado." : caiu == 0 ? "Rodando." : "Rodando. Caiu " + caiu + "× em 24 h.",
+                    running ? null : "Reiniciar", v -> { SkipService.sync(this, "app"); statusDot.postDelayed(this::render, 700); }));
             reqs.addView(divider());
             if (!running) errors++;
         }
 
-        reqs.addView(reqRow(battery ? OK : WARN, "Bateria sem restrições",
-                battery ? "Liberada." : "O HyperOS pode encerrar o app.",
+        // Com a economia de energia ligada, a falta da liberação deixa de ser pendência e vira erro.
+        int bat = battery ? OK : economia ? ERR : WARN;
+        reqs.addView(reqRow(bat, "Bateria sem restrições",
+                battery ? "Liberada." : economia ? "Economia de energia ligada: o sistema encerra o app." : "O HyperOS pode encerrar o app.",
                 battery ? null : "Liberar",
                 v -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())))));
-        if (!battery) pending++;
+        if (bat == ERR) errors++; else if (bat == WARN) pending++;
 
         reqs.addView(divider());
-        reqs.addView(reqRow(INFO, "Autostart", "Confira nas configurações.", "Abrir",
-                v -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
+        reqs.addView(reqRow(INFO, "Economia do HyperOS", "Escolha Sem restrições e trave o app nos recentes.", "Abrir",
+                v -> Sistema.abrirEconomiaDoApp(this)));
+
+        reqs.addView(divider());
+        int auto = autostart == null ? INFO : autostart ? OK : WARN;
+        reqs.addView(reqRow(auto, "Autostart",
+                auto == OK ? "Ligado." : auto == WARN ? "Desligado: o serviço não volta sozinho." : "Confira nas configurações.",
+                auto == OK ? null : "Abrir", v -> Sistema.abrirAutostart(this)));
+        if (auto == WARN) pending++;
 
         int state = !on ? INFO : errors > 0 ? ERR : pending > 0 ? WARN : OK;
         statusTitle.setText(on ? "Ativado" : "Desligado");
