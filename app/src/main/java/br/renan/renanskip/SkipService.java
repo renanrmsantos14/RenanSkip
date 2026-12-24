@@ -38,7 +38,7 @@ public class SkipService extends Service {
     private static final String EXTRA_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE";
     private static final String EXTRA_PREV = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE";
 
-    private static final long DOUBLE_TAP_MS = 250; // intervalo máximo entre os dois toques
+    static final long DOUBLE_TAP_MS = 250; // intervalo máximo entre os dois toques
     private static final long RESTART_WINDOW_MS = 3000; // players recomeçam a faixa se já passou disso
     private static final long SETTLE_MS = 350;     // sem passos por esse tempo = tecla solta
 
@@ -128,7 +128,7 @@ public class SkipService extends Service {
             fired = true;
             lockVolume();
             if (d > 0) sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT); else previous();
-            vibrate(d > 0);
+            vibrate(this, d > 0);
             handler.postDelayed(release, SETTLE_MS);
         }
     }
@@ -166,8 +166,8 @@ public class SkipService extends Service {
     }
 
     /** Próxima: uma vibração. Anterior: duas curtas. */
-    private void vibrate(boolean next) {
-        Vibrator v = getSystemService(Vibrator.class);
+    static void vibrate(Context c, boolean next) {
+        Vibrator v = c.getSystemService(Vibrator.class);
         if (v == null) return;
         long[] pattern = next ? new long[]{0, 150} : new long[]{0, 80, 90, 80};
         v.vibrate(VibrationEffect.createWaveform(pattern, -1));

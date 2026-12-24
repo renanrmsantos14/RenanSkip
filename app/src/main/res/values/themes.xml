@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A tela é desenhada em código (Ui.java). O tema só tira a barra de título e pinta o fundo da janela
+         na cor da tela, para o app não piscar outra cor ao abrir. -->
+    <style name="App" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+    </style>
+    <color name="bg">#F5F4F0</color>
+</resources>
