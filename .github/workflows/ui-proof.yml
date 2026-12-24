@@ -17,7 +17,6 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
-  issues: write
 
 jobs:
   prova:
@@ -39,7 +38,6 @@ jobs:
 
       # Lint não barra a prova: o relatório vai para o resumo da execução.
       - name: Lint
-        continue-on-error: true
         run: |
           ./gradlew lintDebug -q -PbuildNumber=9999 || true
           f=app/build/reports/lint-results-debug.txt
@@ -70,7 +68,6 @@ jobs:
             command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
             ffmpeg -loglevel error -y -i "$v" -vf "fps=20,scale=360:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "${v%.mp4}.gif" || echo "::warning::não converteu $v"
           done
-          ls -la "$OUT" || true
 
       # (!cancelled: um push novo cancela esta prova; com always() ela publicaria prints parciais do commit velho)
       - uses: actions/upload-artifact@v4
@@ -101,6 +98,7 @@ jobs:
           git -C pub add -A && git -C pub commit -qm "prints de $br@$sha"
           for i in 1 2 3 4; do
             git -C pub push -q origin HEAD:ui-proof-prints && break
+            [ "$i" = 4 ] && { echo "::error::não publicou os prints"; exit 1; }
             git -C pub fetch -q origin ui-proof-prints && git -C pub rebase -q FETCH_HEAD || true
             sleep $((i * 2))
           done
@@ -125,7 +123,10 @@ jobs:
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
           pr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${br}&state=open" --jq '.[0].number // empty')
           if [ -n "$pr" ]; then
-            gh api "repos/${GITHUB_REPOSITORY}/issues/$pr/comments" -F body=@comment.md --jq .html_url
+            # um comentário por PR, atualizado a cada prova (os prints de cada commit continuam no branch dos prints)
+            old=$(gh api "repos/${GITHUB_REPOSITORY}/issues/$pr/comments?per_page=100" --jq '[.[] | select(.body | startswith("<!-- ui-proof -->"))] | last | .id // empty')
+            if [ -n "$old" ]; then gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/$old" -F body=@comment.md --jq .html_url
+            else gh api "repos/${GITHUB_REPOSITORY}/issues/$pr/comments" -F body=@comment.md --jq .html_url; fi
           else
             echo "sem PR aberto para $br: os prints ficam em $base e no resumo desta execução"
           fi

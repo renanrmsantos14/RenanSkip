@@ -22,8 +22,6 @@ import android.widget.TextView;
  * a faixa de verdade nem mexe no volume do aparelho.
  */
 final class GesturePage extends Page {
-    /** Segundo toque até aqui, fora da janela do duplo, é um duplo lento; depois disso é um toque novo. */
-    static final long SLOW_MAX_MS = 1200;
     private static final int VOLUME_MAX = 15;
     private static final int IDLE = 0, GOOD = 1, SLOW = 2;
     private static final String HINT = "Toque 2× em até " + SkipService.DOUBLE_TAP_MS + " ms";
@@ -101,7 +99,7 @@ final class GesturePage extends Page {
             skip(dir, gap);
             return;
         }
-        if (dir == lastDir && gap <= SLOW_MAX_MS) read("Devagar demais: " + gap + " ms", SLOW);
+        if (dir == lastDir && gap <= SkipService.SLOW_MAX_MS) read("Devagar demais: " + gap + " ms", SLOW);
         volumeBefore = volume;
         volume = Math.max(0, Math.min(VOLUME_MAX, volume + dir));
         bar.set(volume);

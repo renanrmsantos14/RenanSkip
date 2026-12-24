@@ -11,31 +11,33 @@ import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Switch;
 
+import java.util.function.Consumer;
+
 /**
  * Controle principal: trilho com um polegar que desliza para ligar ou desligar. Tocar também alterna
  * (o polegar faz o caminho inteiro, ensinando o gesto). Enquanto desligado, um brilho corre pelo rótulo;
  * ligado e saudável, os chevrons dão um empurrão de tempos em tempos.
  */
 final class SlideSwitch extends android.view.View {
-    interface Listener { void onChange(boolean on); }
-
     private static final String OFF = "Deslize para ligar", ON = "Deslize para desligar";
 
     private final Ui ui;
+    private final Consumer<Boolean> onChange;
     private final Chevrons chev = new Chevrons();
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix matrix = new Matrix();
     private final Ui.Loop loop = new Ui.Loop(this, 2200, 1000);
     private final int slop;
     private LinearGradient shine;
-    private Listener listener;
     private boolean on, alive, dragging;
     private float pos, pressed, downX, downY, downPos;
     private ValueAnimator settle, press;
 
-    SlideSwitch(Ui ui) {
+    SlideSwitch(Ui ui, Consumer<Boolean> onChange) {
         super(ui.context);
         this.ui = ui;
+        this.onChange = onChange;
+        setBackground(ui.outlined(ui.surface, Ui.PILL));
         slop = ViewConfiguration.get(ui.context).getScaledTouchSlop();
         tp.setTextSize(ui.dp(15));
         tp.setTypeface(ui.face(500));
@@ -45,8 +47,6 @@ final class SlideSwitch extends android.view.View {
         setContentDescription(OFF);
         loops();
     }
-
-    void setListener(Listener l) { listener = l; }
 
     /** Sincroniza com o estado real sem avisar o ouvinte. */
     void setOn(boolean v) {
@@ -64,7 +64,7 @@ final class SlideSwitch extends android.view.View {
         apply(v);
         if (changed) {
             Ui.haptic(this, true);
-            if (listener != null) listener.onChange(on);
+            onChange.accept(on);
         }
     }
 
@@ -94,19 +94,10 @@ final class SlideSwitch extends android.view.View {
     private float travel() { return getWidth() - getHeight(); }
 
     @Override protected void onDraw(Canvas c) {
-        float w = getWidth(), h = getHeight(), rad = h / 2f, pad = ui.dp(5), td = h - 2 * pad, sw = ui.hairline;
+        float w = getWidth(), h = getHeight(), rad = h / 2f, pad = ui.dp(5), td = h - 2 * pad;
         float tx = pad + travel() * pos;
 
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(ui.surface);
-        c.drawRoundRect(0, 0, w, h, rad, rad, p);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(sw);
-        p.setColor(ui.line);
-        c.drawRoundRect(sw / 2, sw / 2, w - sw / 2, h - sw / 2, rad, rad, p);
-
         // preenchimento: acompanha o polegar e aparece aos poucos no começo do caminho
-        p.setStyle(Paint.Style.FILL);
         if (pos > 0) {
             p.setColor(Ui.alpha(ui.fill, pos * 4));
             c.drawRoundRect(0, 0, tx + td + pad, h, rad, rad, p);
@@ -147,7 +138,6 @@ final class SlideSwitch extends android.view.View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (!isEnabled()) return false;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX();
@@ -173,7 +163,8 @@ final class SlideSwitch extends android.view.View {
             }
             case MotionEvent.ACTION_UP:
                 pressTo(0);
-                if (dragging) commit(pos > .5f); else performClick();
+                if (dragging) commit(pos > .5f);
+                else if (inside(e)) performClick(); // soltou fora do controle: desistiu do toque
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 pressTo(0);
@@ -182,6 +173,11 @@ final class SlideSwitch extends android.view.View {
             default:
                 return super.onTouchEvent(e);
         }
+    }
+
+    /** O dedo ainda está sobre o controle, com a folga de toque do sistema. */
+    private boolean inside(MotionEvent e) {
+        return e.getX() >= -slop && e.getX() <= getWidth() + slop && e.getY() >= -slop && e.getY() <= getHeight() + slop;
     }
 
     @Override public boolean performClick() {

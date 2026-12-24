@@ -24,7 +24,7 @@ Margem lateral 22dp. Cantos: controles e selos em pílula; cartões 26dp; leitur
 - Curvas: `OUT` (.23, 1, .32, 1) para entrar e responder; `IN_OUT` (.77, 0, .175, 1) para o que desliza na tela. Nada de ease-in.
 - Toque: escala .96 ao apertar. Troca de estado 200–450 ms; saída mais rápida que entrada.
 - Abertura: blocos sobem 12dp com 60 ms entre eles. Nada nasce de escala 0.
-- Laços (anel do ponto, brilho do "Deslize para ligar", empurrão dos chevrons) são uma passada curta e um descanso (`Ui.Loop`): parado, nada é redesenhado. Só rodam com a view à vista.
+- Laços (anel do ponto, brilho do "Deslize para ligar", empurrão dos chevrons) são uma passada curta e um descanso (`Ui.Loop`): parado, nada é redesenhado. Só rodam com a view à vista. Única exceção: o selo de versão pulsa enquanto a atualização baixa.
 - "Remover animações" do Android desliga tudo: o estado final aparece direto (`Ui.motion()`).
 
 ## Texto

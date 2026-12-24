@@ -1,6 +1,6 @@
 # RenanSkip
 
-App Android em Java (Gradle 8.9, AGP 8.7.3, compileSdk 34, JDK 17). Cada push na `main` que não seja só `.md` gera e publica um APK assinado (`.github/workflows/apk.yml`). Nenhum workflow roda em PR.
+App Android em Java (Gradle 8.9, AGP 8.7.3, compileSdk 34, JDK 17). Cada push na `main` que não seja só `.md` gera e publica um APK assinado (`.github/workflows/apk.yml`). Push em branch `claude/**`, `feat/**` ou `fix/**` que mexe no app roda a "Prova de UI" (`.github/workflows/ui-proof.yml`): compila o APK debug, percorre as telas num emulador (`tools/ui-proof/roteiro.sh`) e comenta os prints e o GIF no PR. Visual: `DESIGN.md`.
 
 ## Ambiente cloud
 

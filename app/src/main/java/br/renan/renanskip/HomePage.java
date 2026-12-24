@@ -12,8 +12,6 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.util.Objects;
-
 /** Aba Início: o estado em letras grandes, o controle de ligar e o que falta para funcionar bem. */
 final class HomePage extends Page {
     private static final int OK = 0, WARN = 1, ERR = 2, INFO = 3;
@@ -50,8 +48,7 @@ final class HomePage extends Page {
         sub.setMaxWidth(ui.dp(290));
         col.addView(sub, ui.below(10));
 
-        slide = new SlideSwitch(ui);
-        slide.setListener(host::setEnabled);
+        slide = new SlideSwitch(ui, host::setEnabled);
         col.addView(slide, ui.below(26, 68));
 
         TextView reqLabel = ui.text("Requisitos", 13, ui.muted, 500);
@@ -126,8 +123,6 @@ final class HomePage extends Page {
     private final class Req extends Row {
         private final Badge badge = new Badge();
         private final TextView action;
-        private int state = -1;
-        private String act;
 
         Req(String name, OnClickListener click) {
             setMinimumHeight(ui.dp(54));
@@ -141,9 +136,6 @@ final class HomePage extends Page {
         }
 
         void set(int state, String act) {
-            if (state == this.state && Objects.equals(act, this.act)) return;
-            this.state = state;
-            this.act = act;
             badge.set(state);
             action.setVisibility(act == null ? GONE : VISIBLE);
             if (act == null) return;

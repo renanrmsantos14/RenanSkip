@@ -159,7 +159,6 @@ final class Ui {
 
     /** Botão: encolhe um pouco ao toque (confirma que ouviu) e volta ao soltar. */
     void press(View v, View.OnClickListener click) {
-        v.setClickable(true);
         v.setOnClickListener(click);
         v.setOnTouchListener((x, e) -> {
             int a = e.getActionMasked();

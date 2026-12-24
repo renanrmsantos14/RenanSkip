@@ -37,14 +37,16 @@ public class SkipService extends Service {
     static volatile boolean running;
     /** Avisa a tela aberta quando o serviço sobe ou cai; a tela põe e tira. */
     static Runnable onState;
-    /** Lê de volta a linha escrita por tapLine. Grupos: sinal, intervalo em ms, "duplo". */
-    static final Pattern TAP_LINE = Pattern.compile("toque ([+−]) intervalo=(\\d+)ms( → duplo)?");
+    /** Lê de volta a linha escrita por tapLine. Grupos: sinal, intervalo em ms, "duplo" ou "lento". */
+    static final Pattern TAP_LINE = Pattern.compile("toque ([+−]) intervalo=(\\d+)ms(?: → (duplo|lento))?");
     private static final String ACTION_VOLUME = "android.media.VOLUME_CHANGED_ACTION";
     private static final String EXTRA_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE";
     private static final String EXTRA_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE";
     private static final String EXTRA_PREV = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE";
 
     static final long DOUBLE_TAP_MS = 250; // intervalo máximo entre os dois toques
+    /** Segundo toque até aqui, fora da janela do duplo, é um duplo lento; depois disso é um toque novo. */
+    static final long SLOW_MAX_MS = 1200;
     private static final long RESTART_WINDOW_MS = 3000; // players recomeçam a faixa se já passou disso
     private static final long SETTLE_MS = 350;     // sem passos por esse tempo = tecla solta
 
@@ -113,8 +115,8 @@ public class SkipService extends Service {
     }
 
     /** Linha de um toque no diagnóstico; a aba Registro a lê com TAP_LINE. */
-    private static String tapLine(int d, long gap, boolean fast) {
-        return "toque " + (d > 0 ? "+" : "−") + " intervalo=" + gap + "ms" + (fast ? " → duplo" : "");
+    private static String tapLine(int d, long gap, boolean fast, boolean slow) {
+        return "toque " + (d > 0 ? "+" : "−") + " intervalo=" + gap + "ms" + (fast ? " → duplo" : slow ? " → lento" : "");
     }
 
     private void onVolume(Intent i) {
@@ -137,7 +139,9 @@ public class SkipService extends Service {
         int d = Integer.signum(value - prev);
         long gap = now - lastEvent;
         boolean fast = d == direction && gap <= DOUBLE_TAP_MS;
-        Diag.log(this, tapLine(d, gap, fast));
+        // lento: segundo toque na mesma tecla que passou da janela (a direção zera depois de um duplo que trocou a faixa)
+        boolean slow = d == direction && !fast && gap <= SLOW_MAX_MS;
+        Diag.log(this, tapLine(d, gap, fast, slow));
         if (!fast) pressStartVolume = prev; // 1º toque: volume a restaurar
         direction = d;
         lastEvent = now;

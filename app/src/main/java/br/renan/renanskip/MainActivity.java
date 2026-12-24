@@ -76,13 +76,12 @@ public class MainActivity extends Activity {
         }
 
         header = header();
-        LinearLayout column = new LinearLayout(this);
-        column.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout column = ui.column();
         column.addView(header);
         column.addView(stack, new LinearLayout.LayoutParams(-1, 0, 1));
 
         nav = new NavBar(ui, new String[]{"Início", "Gesto", "Registro"}, this::show);
-        nav.select(tab, false);
+        nav.select(tab);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(ui.bg);
         root.addView(column);
@@ -171,7 +170,7 @@ public class MainActivity extends Activity {
         if (index == tab) return;
         View out = pages[tab], in = pages[index];
         tab = index;
-        nav.select(index, true);
+        nav.select(index);
         for (View p : pages) {
             p.animate().cancel();
             if (p != out && p != in) p.setVisibility(View.GONE);
@@ -232,7 +231,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    void showUpdate(Updater.Release r) {
+    private void showUpdate(Updater.Release r) {
         boolean appeared = release == null && r != null;
         release = r;
         renderChip();
@@ -293,6 +292,8 @@ public class MainActivity extends Activity {
         root.setSystemUiVisibility(flags);
         insets(0, 0);
         root.setOnApplyWindowInsetsListener((v, in) -> {
+            // deitado, com a navegação de 3 botões, a barra do sistema fica na lateral: o conteúdo não entra embaixo dela
+            v.setPadding(in.getSystemWindowInsetLeft(), 0, in.getSystemWindowInsetRight(), 0);
             insets(in.getSystemWindowInsetTop(), in.getSystemWindowInsetBottom());
             return in;
         });

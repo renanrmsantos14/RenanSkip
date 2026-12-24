@@ -37,7 +37,6 @@ final class NavBar extends LinearLayout {
             TextView t = ui.text(labels[i], 13.5f, ui.muted, 500);
             t.setGravity(Gravity.CENTER);
             t.setPadding(ui.dp(18), 0, ui.dp(18), 0);
-            t.setClickable(true);
             t.setFocusable(true);
             t.setOnClickListener(v -> onTab.accept(index));
             tabs[i] = t;
@@ -45,15 +44,13 @@ final class NavBar extends LinearLayout {
         }
     }
 
-    void select(int index, boolean animate) {
-        int from = current;
+    void select(int index) {
         current = index;
         for (int i = 0; i < tabs.length; i++) {
             tabs[i].setTextColor(i == index ? ui.ink : ui.muted);
             tabs[i].setSelected(i == index);
         }
-        if (!animate || !Ui.motion() || !isLaidOut() || from == index) {
-            if (anim != null) anim.cancel();
+        if (!Ui.motion() || !isLaidOut()) { // antes de aparecer, o onLayout põe o indicador no lugar
             snap();
             return;
         }

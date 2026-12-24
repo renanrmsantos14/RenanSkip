@@ -18,7 +18,6 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -100,9 +99,7 @@ final class LogPage extends LinearLayout {
     }
 
     private void copy() {
-        List<String> lines = new ArrayList<>(raw);
-        Collections.reverse(lines);
-        host.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("diag", String.join("\n", lines)));
+        host.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("diag", String.join("\n", Diag.read(host))));
         // do Android 13 em diante o próprio sistema avisa que copiou
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(host, "Diagnóstico copiado", Toast.LENGTH_SHORT).show();
     }
@@ -139,11 +136,10 @@ final class LogPage extends LinearLayout {
         boolean good = false;
         Matcher tap = SkipService.TAP_LINE.matcher(msg);
         if (tap.matches()) {
-            long gap = Long.parseLong(tap.group(2));
-            good = tap.group(3) != null;
-            boolean slow = !good && gap > SkipService.DOUBLE_TAP_MS && gap <= GesturePage.SLOW_MAX_MS;
+            String kind = tap.group(3); // quem sabe se foi duplo ou lento é o serviço: só ele viu a direção do toque anterior
+            good = "duplo".equals(kind);
             msg = "toque " + tap.group(1);
-            label = good ? "duplo · " + gap + " ms" : slow ? "lento · " + gap + " ms" : null;
+            if (kind != null) label = kind + " · " + tap.group(2) + " ms";
         }
         time.setText(Diag.time(line));
         text.setText(msg.replace("→", " → "));
