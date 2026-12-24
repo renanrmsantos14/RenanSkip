@@ -36,6 +36,8 @@ final class Quedas {
     static String registrar(Context c) {
         if (Build.VERSION.SDK_INT < 30) return null;
         SharedPreferences p = c.getSharedPreferences(SkipService.PREFS, Context.MODE_PRIVATE);
+        // Primeira leitura é a falta da preferência, não o valor 0: com o histórico vazio ela fica em 0.
+        boolean primeira = !p.contains(KEY_SEEN);
         long antes = p.getLong(KEY_SEEN, 0), visto = antes, agora = System.currentTimeMillis();
         List<ApplicationExitInfo> exits = c.getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(null, 0, MAX);
         String ultima = null;
@@ -45,10 +47,10 @@ final class Quedas {
             visto = Math.max(visto, e.getTimestamp());
             // Na primeira leitura o histórico é de antes desta versão: sem marca e sem saber quando voltou.
             byte[] marca = e.getProcessStateSummary();
-            boolean comServico = antes == 0 || (marca != null && marca.length > 0);
+            boolean comServico = primeira || (marca != null && marca.length > 0);
             if (!comServico || e.getReason() == ApplicationExitInfo.REASON_PACKAGE_UPDATED) continue;
             ultima = texto(e.getReason(), e.getStatus(), e.getDescription());
-            if (i == 0 && antes != 0) ultima += " · parado " + duracao(agora - e.getTimestamp());
+            if (i == 0 && !primeira) ultima += " · parado " + duracao(agora - e.getTimestamp());
             Diag.append(c, FILE, e.getTimestamp() + "\t" + ultima, MAX);
         }
         p.edit().putLong(KEY_SEEN, visto).apply();

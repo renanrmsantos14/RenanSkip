@@ -18,7 +18,7 @@ description: "Verifica o serviço em segundo plano do RenanSkip: toque duplo no 
 3. Push da branch e PR: o job `build` do `ci.yml` precisa ficar verde. É ele que roda o Gradle de verdade e o lint do release (`lintVitalRelease`), que a VM não roda.
 
 ## Casos de borda
-- `Quedas.registrar` na primeira leitura (preferência `exit_seen` vazia) importa todo o histórico do Android sem exigir a marca; depois só conta morte com a marca do serviço ligado.
+- `Quedas.registrar` na primeira leitura (preferência `exit_seen` ainda não gravada; com o histórico vazio ela é gravada com 0 e a leitura seguinte já não é a primeira) importa todo o histórico do Android sem exigir a marca; depois só conta morte com a marca do serviço ligado.
 - Morte com motivo "atualização do app" (`REASON_PACKAGE_UPDATED`) não conta como queda.
 - `SkipService.sync` só agenda o vigia com a bateria liberada; sem ela o Android 12+ recusa religar em segundo plano e a recusa vai para o diagnóstico (`não religou via …`).
 - `Sistema.autostart` devolve `null` fora do HyperOS/MIUI; a tela volta ao texto "Confira nas configurações.".

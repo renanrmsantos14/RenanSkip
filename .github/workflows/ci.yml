@@ -38,8 +38,10 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      # Versão alta de propósito: com a 0.0.1 padrão o app acha o release publicado mais novo e o
+      # cartão de atualização empurra o interruptor para baixo no meio da prova.
       - name: APK de debug
-        run: ./gradlew assembleDebug -q
+        run: ./gradlew assembleDebug -q -PbuildNumber=999999
       - name: Liberar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
