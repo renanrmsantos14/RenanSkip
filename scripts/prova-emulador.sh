@@ -25,6 +25,19 @@ guarda() {
   adb logcat -d -s AndroidRuntime:E RenanSkip:D > "$OUT/logcat.txt" 2>/dev/null || true
 }
 falha() { echo "::error::$1"; guarda; exit 1; }
+# A VM das sessões cloud não baixa artefato do Actions (o host do arquivo é barrado pela rede dela):
+# prints e registros vão também para o log do job, de onde scripts/prova-do-log.sh os tira.
+despeja() {
+  echo "::group::provas em base64 (scripts/prova-do-log.sh extrai)"
+  for f in "$OUT"/*.png "$OUT"/*.txt; do
+    [ -f "$f" ] || continue
+    echo "@@prova inicio $(basename "$f")"
+    base64 -w 120 "$f"
+    echo "@@prova fim"
+  done
+  echo "::endgroup::"
+}
+trap despeja EXIT
 espera() { # descrição, segundos, condição…
   local d="$1" t="$2"; shift 2
   for _ in $(seq "$t"); do if "$@"; then echo "ok: $d"; return 0; fi; sleep 1; done
