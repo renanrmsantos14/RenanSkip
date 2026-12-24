@@ -50,7 +50,8 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
-          target: google_apis
+          # Imagem sem os serviços do Google: com eles o launcher travava ao ligar ("isn't responding").
+          target: default
           arch: x86_64
           profile: pixel_6
           disable-animations: true

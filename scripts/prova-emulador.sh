@@ -15,7 +15,40 @@ pid() { adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' || true; }
 servico_vivo() { local s; s="$(adb shell dumpsys activity services "$PKG")"; grep -q 'isForeground=true' <<<"$s"; }
 voltou() { local p; p="$(pid)"; [ -n "$p" ] && [ "$p" != "$ANTES" ] && servico_vivo; }
 print() { sleep 1; adb exec-out screencap -p > "$OUT/$1.png"; }
-abre() { adb shell am start -W -n "$PKG/.MainActivity" >/dev/null; sleep 2; }
+tela() {
+  adb shell rm -f /sdcard/ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb exec-out cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null || true
+}
+centro() { # trecho do nó procurado → "x y" do centro do primeiro que casa
+  python3 - "$OUT/ui.xml" "$1" <<'PY' || true
+import re, sys
+try:
+    xml = open(sys.argv[1], encoding="utf-8").read()
+except OSError:
+    xml = ""
+for no in re.findall(r"<node [^>]*>", xml):
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', no)
+    if sys.argv[2] in no and b:
+        x1, y1, x2, y2 = map(int, b.groups())
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+PY
+}
+# Emulador recém-ligado às vezes põe por cima o aviso "não está respondendo" (do launcher, não do
+# app). `abre` toca em "Esperar" e lê a tela de novo, para o toque e o print seguintes saírem limpos.
+abre() {
+  adb shell am start -W -n "$PKG/.MainActivity" >/dev/null; sleep 2
+  tela
+  local e; e="$(centro 'resource-id="android:id/aerr_wait"')"
+  if [ -n "$e" ]; then
+    echo "aviso 'não está respondendo' por cima do app: toquei em Esperar"
+    # shellcheck disable=SC2086
+    adb shell input tap $e
+    sleep 1
+    tela
+  fi
+}
 sai() { adb shell input keyevent KEYCODE_HOME; sleep 3; }
 mata() { ANTES="$(pid)"; adb shell kill -9 "$ANTES"; }
 
@@ -50,38 +83,12 @@ adb root >/dev/null 2>&1 || true # para matar o processo e parar o serviço como
 sleep 3
 adb wait-for-device
 
-# 1. Liga o serviço tocando no interruptor (o primeiro nó marcável da tela). Emulador recém-ligado
-# às vezes ainda não mostra o app, ou põe por cima o aviso "não está respondendo": tenta de novo
-# e, havendo o aviso, toca em "Esperar".
-tela() {
-  adb shell rm -f /sdcard/ui.xml
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-  adb exec-out cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null || true
-}
-centro() { # trecho do nó procurado → "x y" do centro do primeiro que casa
-  python3 - "$OUT/ui.xml" "$1" <<'PY' || true
-import re, sys
-try:
-    xml = open(sys.argv[1], encoding="utf-8").read()
-except OSError:
-    xml = ""
-for no in re.findall(r"<node [^>]*>", xml):
-    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', no)
-    if sys.argv[2] in no and b:
-        x1, y1, x2, y2 = map(int, b.groups())
-        print((x1 + x2) // 2, (y1 + y2) // 2)
-        break
-PY
-}
+# 1. Liga o serviço tocando no interruptor (o primeiro nó marcável da tela).
 XY=""
 for _ in $(seq 10); do
   abre
-  tela
   XY="$(centro 'checkable="true"')"
   [ -n "$XY" ] && break
-  ESPERAR="$(centro 'resource-id="android:id/aerr_wait"')"
-  # shellcheck disable=SC2086
-  [ -n "$ESPERAR" ] && adb shell input tap $ESPERAR
   sleep 2
 done
 [ -n "$XY" ] || falha "interruptor não encontrado na tela"
@@ -117,8 +124,13 @@ espera "serviço religado pelo caminho do vigia" 30 tem 'serviço iniciou .* via
 
 # 4. Economia de energia ligada e bateria sem liberação: a tela acusa e o registro anota.
 adb shell cmd battery unplug
-adb shell cmd power set-mode 1
-espera "troca da economia registrada" 15 tem 'economia de energia ligou'
+# A economia só liga fora da tomada, e o sistema leva um instante para notar que saiu dela.
+for _ in $(seq 10); do
+  adb shell cmd power set-mode 1 >/dev/null
+  sleep 1
+  tem 'economia de energia ligou' && break
+done
+espera "troca da economia registrada" 5 tem 'economia de energia ligou'
 adb shell dumpsys deviceidle whitelist "-$PKG" >/dev/null
 abre
 print 4-economia-sem-liberacao
