@@ -77,9 +77,11 @@ telas() {
   print "3-inicio-ligado-$t" 0.3
 
   # volume fora da aba Gesto: o serviço vê os toques e registra (tela desbloqueada: não troca a faixa).
-  # Três toques na mesma tecla: o 2º logo depois do 1º (duplo) e o 3º devagar (lento). O volume de mídia deste
-  # emulador não passa de 5 (causa não provada): a tecla é o − quando há de onde descer e o + quando não há.
+  # Sem nada tocando e com o painel de volume fechado, os primeiros toques só abrem o painel (o volume não muda):
+  # um toque abre o painel e, 1 s depois, vêm os três que contam: o 2º logo depois do 1º (duplo), o 3º devagar (lento).
+  # A tecla é o − quando há de onde descer e o + quando não há.
   v=$(volume); [ "${v:-5}" -ge 3 ] && tecla=25 || tecla=24
+  adb shell input keyevent $tecla; sleep 1
   adb shell "input keyevent $tecla & sleep 0.12; input keyevent $tecla & sleep 0.5; input keyevent $tecla; wait"; sleep 2
   nota "três toques na tecla de volume fora da aba Gesto: mídia $v → $(volume)"
 
