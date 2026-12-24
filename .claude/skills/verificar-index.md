@@ -1,1 +1,2 @@
 - verificar-ambiente-cloud | scripts/cloud-setup.sh, scripts/testa-cloud-setup.sh, .claude/hooks/**, .claude/settings.json, .gitignore, .gitattributes, gradle/wrapper/**, app/build.gradle, .github/workflows/apk.yml | preparo da VM das sessões cloud (JDK 17, Android SDK, Gradle) e o hook SessionStart
+- verificar-interface | app/src/main/java/**, app/src/main/res/**, app/src/main/AndroidManifest.xml, DESIGN.md, tools/ui-proof/**, .github/workflows/ui-proof.yml | as três abas, os dois temas e as animações no emulador do CI (prints e vídeo no PR)

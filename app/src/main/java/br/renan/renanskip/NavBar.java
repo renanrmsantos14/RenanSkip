@@ -11,7 +11,7 @@ import java.util.function.IntConsumer;
 
 /** Barra de abas flutuante: uma pílula com um indicador que estica e desliza até a aba escolhida. */
 final class NavBar extends LinearLayout {
-    private static final int TAB_DP = 42, PAD_DP = 5;
+    private static final int TAB_DP = 48, PAD_DP = 4;
     /** Altura da barra, para quem precisa deixar espaço atrás dela. */
     static final int HEIGHT_DP = TAB_DP + 2 * PAD_DP;
 

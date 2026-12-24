@@ -47,12 +47,6 @@ diario() { adb shell run-as "$PKG" cat files/diag.txt 2>/dev/null | tr -d '\r'; 
 # dois toques na mesma tecla ($1: 24 = volume +, 25 = volume −) com $2 s entre eles. Um processo por toque:
 # um só "input keyevent 24 24" espera o app tratar o primeiro e, com o emulador ocupado, passa dos 250 ms.
 dois() { adb shell "input keyevent $1 & sleep $2; input keyevent $1; wait"; }
-# o aviso de "volume de mídia mudou" que o Android manda ao serviço, duas vezes: $1 → $2 → $3, com $4 s entre elas
-avisos() {
-  local a="am broadcast -a android.media.VOLUME_CHANGED_ACTION --ei android.media.EXTRA_VOLUME_STREAM_TYPE 3"
-  adb shell "$a --ei android.media.EXTRA_PREV_VOLUME_STREAM_VALUE $1 --ei android.media.EXTRA_VOLUME_STREAM_VALUE $2 & sleep $4;
-             $a --ei android.media.EXTRA_PREV_VOLUME_STREAM_VALUE $2 --ei android.media.EXTRA_VOLUME_STREAM_VALUE $3; wait" >/dev/null
-}
 # arrasta o botão do controle de ligar de uma ponta à outra; $1 = cantos "x1 y1 x2 y2", $2 = ida|volta
 arrastar() {
   local x1 y1 x2 y2; read -r x1 y1 x2 y2 <<< "$1"
@@ -66,7 +60,7 @@ adb shell settings put system screen_off_timeout 1800000
 
 # ---------- as três abas, num tema ($1 = no: claro, yes: escuro) ----------
 telas() {
-  local t caixa antes; [ "$1" = no ] && t=claro || t=escuro
+  local t caixa v tecla; [ "$1" = no ] && t=claro || t=escuro
   nota "— tema $t —"
   zerar -; tema "$1"; abrir
   confere "Desligado." "abre desligado"
@@ -82,20 +76,16 @@ telas() {
   confere "Serviço rodando" "com a bateria liberada, o serviço roda sem pendência"
   print "3-inicio-ligado-$t" 0.3
 
-  # volume fora da aba Gesto: o serviço vê os toques e registra (tela desbloqueada: não troca a faixa)
-  # (dois toques rápidos no +, depois dois lentos no −)
-  antes=$(volume); dois 24 0.06; sleep 1.5; dois 25 0.4; sleep 2
-  if diario | grep -q "toque"; then nota "teclas de volume fora da aba Gesto: o serviço registrou"
-  else
-    # este emulador não muda o volume de mídia (causa não provada): o serviço recebe direto o aviso do Android
-    nota "o emulador não muda o volume de mídia ($antes → $(volume)): aviso de volume mandado direto ao serviço"
-    adb root >/dev/null 2>&1; adb wait-for-device # o aviso é protegido: só o sistema (ou root) manda
-    avisos 5 6 7 0.06; sleep 1.5; avisos 7 6 5 0.4; sleep 2
-  fi
+  # volume fora da aba Gesto: o serviço vê os toques e registra (tela desbloqueada: não troca a faixa).
+  # Três toques na mesma tecla: o 2º logo depois do 1º (duplo) e o 3º devagar (lento). O volume de mídia deste
+  # emulador não passa de 5 (causa não provada): a tecla é o − quando há de onde descer e o + quando não há.
+  v=$(volume); [ "${v:-5}" -ge 3 ] && tecla=25 || tecla=24
+  adb shell "input keyevent $tecla & sleep 0.12; input keyevent $tecla & sleep 0.5; input keyevent $tecla; wait"; sleep 2
+  nota "três toques na tecla de volume fora da aba Gesto: mídia $v → $(volume)"
 
   toque "Gesto"
   print "4-gesto-$t" 0.5
-  dois 24 0.06 # dois toques seguidos no volume +
+  dois 24 0.12 # dois toques seguidos no volume +
   print "5-gesto-duplo-$t" 0.4
   confere "Faixa 05" "dois toques rápidos no volume + pulam para a próxima faixa"
   sleep 2.5
@@ -105,7 +95,7 @@ telas() {
 
   toque "Registro" 2
   confere "serviço iniciou" "o registro mostra o que o serviço gravou" --parte
-  confere "toque +" "os toques no volume aparecem no registro" || { nota "o serviço gravou:"; diario | sed 's/^/  /' | tee -a "$OUT/roteiro.txt"; }
+  confere "toque " "os toques no volume aparecem no registro" --parte || { nota "o serviço gravou:"; diario | sed 's/^/  /' | tee -a "$OUT/roteiro.txt"; }
   confere "duplo" "o toque duplo sai marcado com o intervalo" --parte
   confere "lento" "o toque lento demais sai marcado com o intervalo" --parte
   print "7-registro-$t" 0.3
@@ -126,8 +116,8 @@ video() {
   abrir 3
   arrastar "$caixa" ida; sleep 2.5
   adb shell input tap $gesto; sleep 1.5
-  dois 24 0.06; sleep 2.2
-  dois 25 0.06; sleep 2.2
+  dois 24 0.12; sleep 2.2
+  dois 25 0.12; sleep 2.2
   adb shell input tap $registro; sleep 2.5
   adb shell input tap $inicio; sleep 1.5
   arrastar "$caixa" volta

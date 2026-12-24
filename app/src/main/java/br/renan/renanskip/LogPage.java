@@ -49,10 +49,10 @@ final class LogPage extends LinearLayout {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(side, ui.dp(Ui.TOP), side, 0);
         head.addView(ui.title("Registro", 30), new LayoutParams(0, -2, 1));
-        head.addView(ui.pill("Limpar", 13, ui.muted, 500, 13, v -> { Diag.clear(host); refresh(); }), new LayoutParams(-2, ui.dp(34)));
+        head.addView(ui.pill("Limpar", 13, ui.muted, 500, 13, v -> { Diag.clear(host); refresh(); }), new LayoutParams(-2, ui.dp(38)));
         TextView copy = ui.pill("Copiar", 13, ui.ink, 500, 13, v -> copy());
         copy.setBackground(ui.round(ui.surface2, Ui.PILL));
-        head.addView(copy, new LayoutParams(-2, ui.dp(34)));
+        head.addView(copy, new LayoutParams(-2, ui.dp(38)));
         addView(head);
 
         TextView build = ui.text("v" + BuildConfig.VERSION_NAME + " · " + BuildConfig.BUILD_TIME, 11.5f, ui.muted, 400);

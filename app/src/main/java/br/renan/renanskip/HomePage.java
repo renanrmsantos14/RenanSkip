@@ -125,6 +125,7 @@ final class HomePage extends Page {
         private final TextView action;
 
         Req(String name, OnClickListener click) {
+            setOnClickListener(click); // a linha inteira é o alvo do toque; o botão sozinho é pequeno
             setMinimumHeight(ui.dp(54));
             addView(badge, new LayoutParams(ui.dp(22), ui.dp(22)));
             LayoutParams lp = new LayoutParams(0, -2, 1);
@@ -138,6 +139,7 @@ final class HomePage extends Page {
         void set(int state, String act) {
             badge.set(state);
             action.setVisibility(act == null ? GONE : VISIBLE);
+            setClickable(act != null);
             if (act == null) return;
             action.setText(act);
             action.setTextColor(state == ERR ? ui.err : state == WARN ? ui.warn : ui.ink);
