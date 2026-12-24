@@ -68,13 +68,20 @@ public class SkipService extends Service {
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { onVolume(i); }
     };
+    private boolean economia;
     /** Só registra no diagnóstico; não muda o comportamento. */
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             String a = i.getAction();
-            Diag.log(c, Intent.ACTION_SCREEN_OFF.equals(a) ? "tela apagou"
-                    : Intent.ACTION_SCREEN_ON.equals(a) ? "tela acendeu"
-                    : "economia de energia " + (Sistema.economia(c) ? "ligou" : "desligou"));
+            if (PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(a)) {
+                // O Android repete este aviso quando só a política da economia muda: registra só a troca.
+                boolean agora = Sistema.economia(c);
+                if (agora == economia) return;
+                economia = agora;
+                Diag.log(c, "economia de energia " + (agora ? "ligou" : "desligou"));
+                return;
+            }
+            Diag.log(c, Intent.ACTION_SCREEN_OFF.equals(a) ? "tela apagou" : "tela acendeu");
         }
     };
 
@@ -83,6 +90,7 @@ public class SkipService extends Service {
         audio = getSystemService(AudioManager.class);
         running = true;
         Quedas.marcar(this, true);
+        economia = Sistema.economia(this);
         IntentFilter f = new IntentFilter(ACTION_VOLUME);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_EXPORTED);
         else registerReceiver(receiver, f);
