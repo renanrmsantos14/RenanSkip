@@ -20,18 +20,34 @@ final class Diag {
 
     static synchronized void log(Context c, String msg) {
         Log.d("RenanSkip", msg);
-        List<String> lines = read(c);
-        lines.add(FMT.format(new Date()) + "  " + msg);
-        if (lines.size() > MAX) lines = lines.subList(lines.size() - MAX, lines.size());
-        try { Files.write(file(c).toPath(), lines, StandardCharsets.UTF_8); } catch (Exception ignored) { }
+        append(c, FILE, FMT.format(new Date()) + "  " + msg, MAX);
     }
 
-    static synchronized List<String> read(Context c) {
-        try { return new ArrayList<>(Files.readAllLines(file(c).toPath(), StandardCharsets.UTF_8)); }
+    static synchronized void clear(Context c) {
+        file(c, FILE).delete();
+        file(c, Quedas.FILE).delete();
+    }
+
+    /** O que a tela mostra e o botão Copiar leva: as quedas e as últimas linhas do registro. */
+    static String relatorio(Context c, List<String> quedas, int ultimas) {
+        List<String> d = lines(c, FILE);
+        String eventos = d.isEmpty() ? "Sem eventos ainda." : String.join("\n", d.subList(Math.max(0, d.size() - ultimas), d.size()));
+        String resumo = Quedas.resumo(quedas, System.currentTimeMillis());
+        return resumo.isEmpty() ? eventos : resumo + "\n\n" + eventos;
+    }
+
+    /** Acrescenta uma linha ao arquivo, guardando só as últimas {@code max}. */
+    static synchronized void append(Context c, String file, String line, int max) {
+        List<String> lines = lines(c, file);
+        lines.add(line);
+        if (lines.size() > max) lines = lines.subList(lines.size() - max, lines.size());
+        try { Files.write(file(c, file).toPath(), lines, StandardCharsets.UTF_8); } catch (Exception ignored) { }
+    }
+
+    static synchronized List<String> lines(Context c, String file) {
+        try { return new ArrayList<>(Files.readAllLines(file(c, file).toPath(), StandardCharsets.UTF_8)); }
         catch (Exception e) { return new ArrayList<>(); }
     }
 
-    static synchronized void clear(Context c) { file(c).delete(); }
-
-    private static File file(Context c) { return new File(c.getFilesDir(), FILE); }
+    private static File file(Context c, String name) { return new File(c.getFilesDir(), name); }
 }
