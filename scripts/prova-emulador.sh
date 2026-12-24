@@ -19,7 +19,7 @@ abre() { adb shell am start -W -n "$PKG/.MainActivity" >/dev/null; sleep 2; }
 sai() { adb shell input keyevent KEYCODE_HOME; sleep 3; }
 mata() { ANTES="$(pid)"; adb shell kill -9 "$ANTES"; }
 
-falha() { echo "::error::$1"; exit 1; }
+falha() { echo "::error::$1"; adb exec-out screencap -p > "$OUT/falha.png" 2>/dev/null || true; exit 1; }
 # Ao sair, com sucesso ou não: guarda os registros do app e despeja a pasta no log do job.
 # A VM das sessões cloud não baixa artefato do Actions (o host do arquivo é barrado pela rede dela);
 # scripts/prova-do-log.sh tira os arquivos do log.
@@ -28,7 +28,7 @@ fim() {
   adb shell run-as "$PKG" cat files/quedas.txt > "$OUT/quedas.txt" 2>/dev/null || true
   adb logcat -d -s AndroidRuntime:E RenanSkip:D > "$OUT/logcat.txt" 2>/dev/null || true
   echo "::group::provas em base64 (scripts/prova-do-log.sh extrai)"
-  for f in "$OUT"/*.png "$OUT"/*.txt; do
+  for f in "$OUT"/*.png "$OUT"/*.txt "$OUT"/*.xml; do
     [ -f "$f" ] || continue
     echo "@@prova inicio $(basename "$f")"
     base64 -w 120 "$f"
@@ -50,20 +50,43 @@ adb root >/dev/null 2>&1 || true # para matar o processo e parar o serviço como
 sleep 3
 adb wait-for-device
 
-# 1. Liga o serviço tocando no interruptor (o primeiro nó marcável da tela).
-abre
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-adb exec-out cat /sdcard/ui.xml > "$OUT/ui.xml"
-read -r X Y < <(python3 - "$OUT/ui.xml" <<'PY'
+# 1. Liga o serviço tocando no interruptor (o primeiro nó marcável da tela). Emulador recém-ligado
+# às vezes ainda não mostra o app, ou põe por cima o aviso "não está respondendo": tenta de novo
+# e, havendo o aviso, toca em "Esperar".
+tela() {
+  adb shell rm -f /sdcard/ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb exec-out cat /sdcard/ui.xml > "$OUT/ui.xml" 2>/dev/null || true
+}
+centro() { # trecho do nó procurado → "x y" do centro do primeiro que casa
+  python3 - "$OUT/ui.xml" "$1" <<'PY' || true
 import re, sys
-m = re.search(r'checkable="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', open(sys.argv[1], encoding="utf-8").read())
-if m:
-    x1, y1, x2, y2 = map(int, m.groups())
-    print((x1 + x2) // 2, (y1 + y2) // 2)
+try:
+    xml = open(sys.argv[1], encoding="utf-8").read()
+except OSError:
+    xml = ""
+for no in re.findall(r"<node [^>]*>", xml):
+    b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', no)
+    if sys.argv[2] in no and b:
+        x1, y1, x2, y2 = map(int, b.groups())
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
 PY
-) || true
-[ -n "${X:-}" ] || falha "interruptor não encontrado na tela"
-adb shell input tap "$X" "$Y"
+}
+XY=""
+for _ in $(seq 10); do
+  abre
+  tela
+  XY="$(centro 'checkable="true"')"
+  [ -n "$XY" ] && break
+  ESPERAR="$(centro 'resource-id="android:id/aerr_wait"')"
+  # shellcheck disable=SC2086
+  [ -n "$ESPERAR" ] && adb shell input tap $ESPERAR
+  sleep 2
+done
+[ -n "$XY" ] || falha "interruptor não encontrado na tela"
+# shellcheck disable=SC2086
+adb shell input tap $XY
 espera "serviço em primeiro plano" 30 servico_vivo
 espera "início registrado com quem ligou e o estado do aparelho" 15 tem 'serviço iniciou .* via app .* bateria liberada'
 print 1-ativado
