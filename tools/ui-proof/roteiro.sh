@@ -38,7 +38,10 @@ onde()  { python3 "$AQUI/alvo.py" "$OUT/ui.xml" "$@"; }
 alvo()  { arvore && onde "$@"; }
 toque() { local p; p=$(alvo "$1") || { falha "não achei \"$1\" na tela"; return 1; }; adb shell input tap $p; sleep "${2:-1}"; }
 # confere "Texto" "o que isso prova" [--parte]
-confere() { if alvo "$1" ${3:-} >/dev/null; then nota "ok: $2"; else falha "$2 (esperava \"$1\" na tela)"; fi; }
+confere() { if alvo "$1" ${3:-} >/dev/null; then nota "ok: $2"; else falha "$2 (esperava \"$1\" na tela)"; return 1; fi; }
+# volume de mídia do aparelho, e o que o serviço gravou no diagnóstico (o APK debug deixa ler com run-as)
+volume() { adb shell cmd media_session volume --stream 3 --get 2>/dev/null | tr -d '\r' | sed -n 's/.*volume is \([0-9]*\).*/\1/p'; }
+diario() { adb shell run-as "$PKG" cat files/diag.txt 2>/dev/null | tr -d '\r'; }
 # arrasta o botão do controle de ligar de uma ponta à outra; $1 = cantos "x1 y1 x2 y2", $2 = ida|volta
 arrastar() {
   local x1 y1 x2 y2; read -r x1 y1 x2 y2 <<< "$1"
@@ -53,7 +56,7 @@ adb shell media volume --stream 3 --set 7 >/dev/null 2>&1 || true
 
 # ---------- as três abas, num tema ($1 = no: claro, yes: escuro) ----------
 telas() {
-  local t caixa; [ "$1" = no ] && t=claro || t=escuro
+  local t caixa antes; [ "$1" = no ] && t=claro || t=escuro
   nota "— tema $t —"
   zerar -; tema "$1"; abrir
   confere "Desligado." "abre desligado"
@@ -70,7 +73,14 @@ telas() {
   print "3-inicio-ligado-$t" 0.3
 
   # volume fora da aba Gesto: o serviço vê os toques e registra (tela desbloqueada: não troca a faixa)
-  adb shell input keyevent 24 24; sleep 4
+  antes=$(volume); adb shell input keyevent 24 24; sleep 2
+  nota "teclas de volume fora da aba Gesto: mídia $antes → $(volume)"
+  if ! diario | grep -q "toque +"; then # as teclas não chegaram ao serviço: muda o volume pelo sistema
+    adb shell "cmd media_session volume --stream 3 --adj raise; cmd media_session volume --stream 3 --adj raise" >/dev/null 2>&1
+    sleep 2
+    nota "volume mudado pelo sistema: mídia → $(volume)"
+  fi
+  sleep 2
 
   toque "Gesto"
   print "4-gesto-$t" 0.5
@@ -84,7 +94,7 @@ telas() {
 
   toque "Registro" 2
   confere "serviço iniciou" "o registro mostra o que o serviço gravou" --parte
-  confere "toque +" "os toques no volume aparecem no registro"
+  confere "toque +" "os toques no volume aparecem no registro" || { nota "o serviço gravou:"; diario | sed 's/^/  /' | tee -a "$OUT/roteiro.txt"; }
   print "7-registro-$t" 0.3
   toque "Início"
   confere "Ligado." "a aba Início volta como estava"

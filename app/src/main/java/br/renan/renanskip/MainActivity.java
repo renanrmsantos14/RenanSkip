@@ -35,12 +35,15 @@ import android.widget.Toast;
  * UI feita em código, sem AndroidX; as decisões visuais estão no DESIGN.md.
  */
 public class MainActivity extends Activity {
-    private static final int HOME = 0, GESTURE = 1, LOG = 2;
+    private static final int HOME = 0, GESTURE = 1;
     private static final String NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
-    /** O serviço leva um instante para subir depois de pedido; nesse intervalo ele não está "parado". */
-    private static final long STARTING_MS = 1500;
+    /** Tempo que o serviço tem para subir depois de pedido; passou disso sem subir, a tela diz que parou. */
+    private static final long STARTING_MS = 3000;
+    /** Distância, em dp, entre a barra de abas e o fim da tela. */
+    private static final int NAV_MARGIN_DP = 18;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable rerender = this::render;
     private SharedPreferences prefs;
     private Ui ui;
     private HomePage home;
@@ -96,18 +99,19 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        SkipService.onState = rerender; // o serviço subir ou cair muda a tela na hora
         sync();
         checkUpdate();
-        log.live(tab == LOG);
     }
 
     @Override protected void onPause() {
         super.onPause();
-        log.live(false);
+        SkipService.onState = null;
     }
 
     @Override protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        if (chipPulse != null) chipPulse.cancel();
         super.onDestroy();
     }
 
@@ -130,13 +134,13 @@ public class MainActivity extends Activity {
 
     // ---------- estado ----------
 
-    /** Liga ou desliga o serviço conforme a preferência e redesenha quando ele tiver subido. */
-    private void sync() {
+    /** Liga ou desliga o serviço conforme a preferência; também é o "Reiniciar" quando o sistema o encerrou. */
+    void sync() {
         SkipService.sync(this);
         startingUntil = SystemClock.uptimeMillis() + STARTING_MS;
         render();
-        handler.postDelayed(this::render, 700);
-        handler.postDelayed(this::render, STARTING_MS + 50);
+        handler.removeCallbacks(rerender);
+        handler.postDelayed(rerender, STARTING_MS + 50); // se até lá não subiu, a tela passa a dizer "Parado"
     }
 
     private void render() {
@@ -156,14 +160,9 @@ public class MainActivity extends Activity {
 
     void setOnlyLocked(boolean on) { prefs.edit().putBoolean(SkipService.KEY_ONLY_LOCKED, on).apply(); }
 
-    void restartService() { sync(); }
-
-    void openBattery() {
-        startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
-    }
-
-    void openAppSettings() {
-        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+    /** Abre uma tela do sistema que diz respeito a este app (bateria, detalhes do app, instalar apps). */
+    void openSystem(String action) {
+        startActivity(new Intent(action, Uri.parse("package:" + getPackageName())));
     }
 
     // ---------- abas ----------
@@ -173,7 +172,6 @@ public class MainActivity extends Activity {
         View out = pages[tab], in = pages[index];
         tab = index;
         nav.select(index, true);
-        log.live(index == LOG);
         for (View p : pages) {
             p.animate().cancel();
             if (p != out && p != in) p.setVisibility(View.GONE);
@@ -187,9 +185,7 @@ public class MainActivity extends Activity {
         }
         // a que sai some rápido; a que entra sobe um pouco, logo em seguida
         out.animate().alpha(0).setStartDelay(0).setDuration(120).setInterpolator(Ui.OUT).withEndAction(() -> out.setVisibility(View.GONE));
-        in.setAlpha(0);
-        in.setTranslationY(ui.dp(10));
-        in.animate().alpha(1).translationY(0).setStartDelay(60).setDuration(280).setInterpolator(Ui.OUT).withEndAction(null);
+        Ui.enter(in, 0, ui.dp(10), 280, 60);
     }
 
     // ---------- cabeçalho e atualização ----------
@@ -210,10 +206,7 @@ public class MainActivity extends Activity {
         name.setPadding(ui.dp(10), 0, 0, 0);
         h.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
 
-        chip = ui.text("", 12, ui.muted, 500);
-        chip.setGravity(Gravity.CENTER);
-        chip.setPadding(ui.dp(11), 0, ui.dp(11), 0);
-        ui.press(chip, v -> installUpdate());
+        chip = ui.pill("", 12, ui.muted, 500, 11, v -> installUpdate());
         h.addView(chip, new LinearLayout.LayoutParams(-2, ui.dp(28)));
         renderChip();
         return h;
@@ -226,7 +219,7 @@ public class MainActivity extends Activity {
         chip.setText(!update ? "v" + BuildConfig.VERSION_NAME : downloading ? "Baixando " + release.version + "…" : "Atualizar · " + release.version);
         chip.setTextColor(update ? ui.fillInk : ui.muted);
         chip.setTypeface(ui.face(update ? 600 : 500));
-        chip.setBackground(update ? ui.round(ui.fill, 999) : ui.outlined(Color.TRANSPARENT, 999));
+        chip.setBackground(update ? ui.round(ui.fill, Ui.PILL) : ui.outlined(Color.TRANSPARENT, Ui.PILL));
         if (chipPulse != null) chipPulse.cancel();
         chipPulse = null;
         chip.setAlpha(1);
@@ -265,21 +258,25 @@ public class MainActivity extends Activity {
         if (r == null) return;
         if (!getPackageManager().canRequestPackageInstalls()) {
             Toast.makeText(this, "Permita instalar apps do RenanSkip e volte aqui", Toast.LENGTH_LONG).show();
-            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            openSystem(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
             return;
         }
         downloading = true;
         renderChip();
         new Thread(() -> {
+            Exception failure = null;
             try {
                 Updater.install(getApplicationContext(), r);
             } catch (Exception e) {
-                runOnUiThread(() -> {
-                    downloading = false;
-                    renderChip();
-                    Toast.makeText(this, "Falha na atualização: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                });
+                failure = e;
             }
+            Exception failed = failure;
+            runOnUiThread(() -> {
+                // baixou: agora é a confirmação do Android. Se a pessoa desistir lá, o botão está de volta.
+                downloading = false;
+                renderChip();
+                if (failed != null) Toast.makeText(this, "Falha na atualização: " + failed.getMessage(), Toast.LENGTH_LONG).show();
+            });
         }).start();
     }
 
@@ -302,11 +299,11 @@ public class MainActivity extends Activity {
     }
 
     private void insets(int top, int bottom) {
-        header.setPadding(ui.dp(20), top + ui.dp(10), ui.dp(20), ui.dp(4));
+        header.setPadding(ui.dp(Ui.SIDE), top + ui.dp(10), ui.dp(Ui.SIDE), ui.dp(4));
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) nav.getLayoutParams();
-        lp.bottomMargin = bottom + ui.dp(18);
+        lp.bottomMargin = bottom + ui.dp(NAV_MARGIN_DP);
         nav.setLayoutParams(lp);
-        int clear = bottom + ui.dp(18 + 52 + 20); // margem + altura da barra de abas + respiro
+        int clear = bottom + ui.dp(NAV_MARGIN_DP + NavBar.HEIGHT_DP + 20); // o que a barra de abas cobre, mais um respiro
         home.inset(clear);
         gesture.inset(clear);
         log.inset(clear);

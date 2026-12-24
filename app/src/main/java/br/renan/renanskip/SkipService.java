@@ -22,6 +22,8 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.KeyEvent;
 
+import java.util.regex.Pattern;
+
 /**
  * Gesto único, com a tela acesa, no AOD ou 100% apagada: dois toques rápidos no volume
  * (DOUBLE_TAP_MS). O Android não entrega a tecla de volume a apps comuns com a tela
@@ -33,6 +35,10 @@ public class SkipService extends Service {
     static final String PREFS = "prefs", KEY_ENABLED = "enabled", KEY_ONLY_LOCKED = "only_locked";
     /** Estado lido pela tela (mesmo processo). */
     static volatile boolean running;
+    /** Avisa a tela aberta quando o serviço sobe ou cai; a tela põe e tira. */
+    static Runnable onState;
+    /** Lê de volta a linha escrita por tapLine. Grupos: sinal, intervalo em ms, "duplo". */
+    static final Pattern TAP_LINE = Pattern.compile("toque ([+−]) intervalo=(\\d+)ms( → duplo)?");
     private static final String ACTION_VOLUME = "android.media.VOLUME_CHANGED_ACTION";
     private static final String EXTRA_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE";
     private static final String EXTRA_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE";
@@ -71,6 +77,7 @@ public class SkipService extends Service {
         super.onCreate();
         audio = getSystemService(AudioManager.class);
         running = true;
+        stateChanged();
         IntentFilter f = new IntentFilter(ACTION_VOLUME);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_EXPORTED);
         else registerReceiver(receiver, f);
@@ -92,12 +99,23 @@ public class SkipService extends Service {
         Diag.log(this, "serviço parou");
         unregisterReceiver(screenReceiver);
         running = false;
+        stateChanged();
         unregisterReceiver(receiver);
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
+
+    private static void stateChanged() {
+        Runnable r = onState;
+        if (r != null) r.run();
+    }
+
+    /** Linha de um toque no diagnóstico; a aba Registro a lê com TAP_LINE. */
+    private static String tapLine(int d, long gap, boolean fast) {
+        return "toque " + (d > 0 ? "+" : "−") + " intervalo=" + gap + "ms" + (fast ? " → duplo" : "");
+    }
 
     private void onVolume(Intent i) {
         if (i.getIntExtra(EXTRA_TYPE, -1) != AudioManager.STREAM_MUSIC) return;
@@ -119,7 +137,7 @@ public class SkipService extends Service {
         int d = Integer.signum(value - prev);
         long gap = now - lastEvent;
         boolean fast = d == direction && gap <= DOUBLE_TAP_MS;
-        Diag.log(this, "toque " + (d > 0 ? "+" : "−") + " intervalo=" + gap + "ms" + (fast ? " → duplo" : ""));
+        Diag.log(this, tapLine(d, gap, fast));
         if (!fast) pressStartVolume = prev; // 1º toque: volume a restaurar
         direction = d;
         lastEvent = now;

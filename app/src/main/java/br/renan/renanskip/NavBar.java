@@ -4,7 +4,6 @@ import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.view.Gravity;
-import android.view.animation.LinearInterpolator;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -12,6 +11,10 @@ import java.util.function.IntConsumer;
 
 /** Barra de abas flutuante: uma pílula com um indicador que estica e desliza até a aba escolhida. */
 final class NavBar extends LinearLayout {
+    private static final int TAB_DP = 42, PAD_DP = 5;
+    /** Altura da barra, para quem precisa deixar espaço atrás dela. */
+    static final int HEIGHT_DP = TAB_DP + 2 * PAD_DP;
+
     private final Ui ui;
     private final TextView[] tabs;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -22,9 +25,9 @@ final class NavBar extends LinearLayout {
     NavBar(Ui ui, String[] labels, IntConsumer onTab) {
         super(ui.context);
         this.ui = ui;
-        int pad = ui.dp(5);
+        int pad = ui.dp(PAD_DP);
         setPadding(pad, pad, pad, pad);
-        setBackground(ui.outlined(ui.surface, 999));
+        setBackground(ui.outlined(ui.surface, Ui.PILL));
         setElevation(ui.dp(10));
         setWillNotDraw(false);
         p.setColor(ui.surface2);
@@ -38,7 +41,7 @@ final class NavBar extends LinearLayout {
             t.setFocusable(true);
             t.setOnClickListener(v -> onTab.accept(index));
             tabs[i] = t;
-            addView(t, new LayoutParams(LayoutParams.WRAP_CONTENT, ui.dp(42)));
+            addView(t, new LayoutParams(LayoutParams.WRAP_CONTENT, ui.dp(TAB_DP)));
         }
     }
 
@@ -49,21 +52,19 @@ final class NavBar extends LinearLayout {
             tabs[i].setTextColor(i == index ? ui.ink : ui.muted);
             tabs[i].setSelected(i == index);
         }
-        if (anim != null) anim.cancel();
-        if (!animate || !Ui.motion() || !isLaidOut() || from == index) { snap(); return; }
+        if (!animate || !Ui.motion() || !isLaidOut() || from == index) {
+            if (anim != null) anim.cancel();
+            snap();
+            return;
+        }
         float l0 = left, r0 = right, l1 = tabs[index].getLeft(), r1 = tabs[index].getRight();
         boolean forward = l1 > l0;
-        anim = ValueAnimator.ofFloat(0, 1);
-        anim.setDuration(420);
-        anim.setInterpolator(new LinearInterpolator());
-        anim.addUpdateListener(a -> {
+        anim = Ui.animate(this, anim, 0, 1, 420, Ui.LINEAR, t -> {
             // a borda da frente chega antes: o indicador estica e depois recolhe
-            float t = (float) a.getAnimatedValue(), lead = Ui.OUT.getInterpolation(Math.min(1, t * 1.5f)), trail = Ui.OUT.getInterpolation(t);
+            float lead = Ui.OUT.getInterpolation(Math.min(1, t * 1.5f)), trail = Ui.OUT.getInterpolation(t);
             left = l0 + (l1 - l0) * (forward ? trail : lead);
             right = r0 + (r1 - r0) * (forward ? lead : trail);
-            invalidate();
         });
-        anim.start();
     }
 
     private void snap() {

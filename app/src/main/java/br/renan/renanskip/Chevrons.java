@@ -15,20 +15,22 @@ final class Chevrons extends Drawable {
     private int back, front;
     private float backShift, frontShift, fade = 1;
 
-    Chevrons(int back, int front) {
-        this.back = back;
-        this.front = front;
+    Chevrons() {
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    /** Uma cor só: o chevron de trás sai com 45% dela. */
-    void color(int c) { colors(Ui.alpha(c, .45f * (c >>> 24) / 255f), c); }
-
-    void colors(int back, int front) {
+    Chevrons(int back, int front) {
+        this();
         this.back = back;
         this.front = front;
+    }
+
+    /** Uma cor só: o chevron de trás sai com 45% dela. */
+    void color(int c) {
+        back = Ui.alpha(c, .45f * (c >>> 24) / 255f);
+        front = c;
         invalidateSelf();
     }
 

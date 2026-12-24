@@ -31,17 +31,12 @@ final class Toggle extends View {
     void toggle() {
         on = !on;
         Ui.haptic(this, false);
-        if (anim != null) anim.cancel();
-        anim = ValueAnimator.ofFloat(pos, on ? 1 : 0);
-        anim.setDuration(260);
-        anim.setInterpolator(Ui.OUT);
-        anim.addUpdateListener(a -> { pos = (float) a.getAnimatedValue(); invalidate(); });
-        anim.start();
+        anim = Ui.animate(this, anim, pos, on ? 1 : 0, 260, Ui.OUT, v -> pos = v);
         onChange.accept(on);
     }
 
     @Override protected void onDraw(Canvas c) {
-        float w = getWidth(), h = getHeight(), r = h / 2f, sw = Math.max(1, ui.dp(1)), tr = r - ui.dp(4);
+        float w = getWidth(), h = getHeight(), r = h / 2f, sw = ui.hairline, tr = r - ui.dp(4);
         p.setStyle(Paint.Style.FILL);
         p.setColor(Ui.mix(ui.surface2, ui.fill, pos));
         c.drawRoundRect(0, 0, w, h, r, r, p);

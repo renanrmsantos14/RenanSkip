@@ -14,7 +14,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
@@ -22,14 +21,13 @@ import android.widget.TextView;
  * milissegundos houve entre os toques. Usa o mesmo critério e a mesma vibração do serviço, mas não troca
  * a faixa de verdade nem mexe no volume do aparelho.
  */
-final class GesturePage extends ScrollView {
+final class GesturePage extends Page {
     /** Segundo toque até aqui, fora da janela do duplo, é um duplo lento; depois disso é um toque novo. */
     static final long SLOW_MAX_MS = 1200;
     private static final int VOLUME_MAX = 15;
     private static final int IDLE = 0, GOOD = 1, SLOW = 2;
     private static final String HINT = "Toque 2× em até " + SkipService.DOUBLE_TAP_MS + " ms";
 
-    private final Ui ui;
     private final Art art;
     private final Bar bar;
     private final Key plus, minus;
@@ -37,34 +35,23 @@ final class GesturePage extends ScrollView {
     private final TextView trackName, read;
     private final GradientDrawable readBg;
     private final Runnable idle = () -> read(HINT, IDLE);
-    private int number = 4, volume = 8, volumeBefore = 8, lastDir;
+    private int number = 4, volume = 8, volumeBefore, lastDir;
     private long lastTap;
 
     GesturePage(Ui ui) {
-        super(ui.context);
-        this.ui = ui;
-        setClipToPadding(false);
-        setFillViewport(true);
-
-        LinearLayout col = new LinearLayout(ui.context);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(ui.dp(22), ui.dp(26), ui.dp(22), 0);
-        addView(col);
-
+        super(ui);
         col.addView(ui.title("Experimente", 30));
         TextView sub = ui.text("Dois toques rápidos no + ou no −. Vale com as teclas do aparelho.", 14.5f, ui.muted, 400);
         sub.setLineSpacing(0, 1.3f);
         sub.setPadding(0, ui.dp(8), 0, 0);
         col.addView(sub);
 
-        LinearLayout player = new LinearLayout(ui.context);
-        player.setOrientation(LinearLayout.VERTICAL);
-        player.setBackground(ui.outlined(ui.surface, 26));
+        LinearLayout player = ui.column();
+        player.setBackground(ui.outlined(ui.surface, Ui.CARD));
         player.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16));
         art = new Art();
         player.addView(art, new LinearLayout.LayoutParams(-1, 0, 1));
-        track = new LinearLayout(ui.context);
-        track.setOrientation(LinearLayout.VERTICAL);
+        track = ui.column();
         track.setPadding(0, ui.dp(12), 0, 0);
         trackName = ui.text(trackName(), 16, ui.ink, 600);
         track.addView(trackName);
@@ -73,14 +60,11 @@ final class GesturePage extends ScrollView {
         track.addView(queue);
         player.addView(track);
         bar = new Bar();
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, ui.dp(4));
-        bp.topMargin = ui.dp(12);
-        player.addView(bar, bp);
+        player.addView(bar, ui.below(12, 4));
 
-        LinearLayout rocker = new LinearLayout(ui.context);
-        rocker.setOrientation(LinearLayout.VERTICAL);
-        rocker.setBackground(ui.outlined(ui.surface, 26));
-        int edge = Math.max(1, ui.dp(1)); // as teclas ficam por dentro do contorno
+        LinearLayout rocker = ui.column();
+        rocker.setBackground(ui.outlined(ui.surface, Ui.CARD));
+        int edge = ui.hairline; // as teclas ficam por dentro do contorno
         rocker.setPadding(edge, edge, edge, edge);
         plus = new Key(1, "Volume +");
         minus = new Key(-1, "Volume −");
@@ -97,20 +81,14 @@ final class GesturePage extends ScrollView {
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ui.dp(76), -1);
         rp.leftMargin = ui.dp(14);
         stage.addView(rocker, rp);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, ui.dp(320));
-        sp.topMargin = ui.dp(24);
-        col.addView(stage, sp);
+        col.addView(stage, ui.below(24, 320));
 
         read = ui.text(HINT, 14, ui.muted, 500);
         read.setGravity(Gravity.CENTER);
         readBg = ui.outlined(ui.surface, 16);
         read.setBackground(readBg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, ui.dp(48));
-        lp.topMargin = ui.dp(16);
-        col.addView(read, lp);
+        col.addView(read, ui.below(16, 48));
     }
-
-    void inset(int bottom) { setPadding(0, 0, 0, bottom); }
 
     /** Um toque na tecla (da tela ou do aparelho): +1 aumenta, −1 diminui. */
     void key(int dir) {
@@ -136,11 +114,7 @@ final class GesturePage extends ScrollView {
         SkipService.vibrate(ui.context, dir > 0);
         art.shoot(dir);
         trackName.setText(trackName());
-        if (Ui.motion()) { // a faixa nova entra pelo lado para onde se pulou
-            track.setTranslationX(ui.dp(40) * dir);
-            track.setAlpha(0);
-            track.animate().translationX(0).alpha(1).setDuration(320).setInterpolator(Ui.OUT);
-        }
+        if (Ui.motion()) Ui.enter(track, ui.dp(40) * dir, 0, 320, 0); // a faixa nova entra pelo lado para onde se pulou
         read((dir > 0 ? "Próxima ››" : "‹‹ Anterior") + " · " + gap + " ms", GOOD);
     }
 
@@ -149,7 +123,7 @@ final class GesturePage extends ScrollView {
     private void read(String s, int kind) {
         removeCallbacks(idle);
         readBg.setColor(kind == GOOD ? ui.accentSoft : kind == SLOW ? ui.warnSoft : ui.surface);
-        readBg.setStroke(Math.max(1, ui.dp(1)), kind == IDLE ? ui.line : Color.TRANSPARENT);
+        readBg.setStroke(ui.hairline, kind == IDLE ? ui.line : Color.TRANSPARENT);
         read.setTypeface(ui.face(kind == GOOD ? 600 : 500));
         ui.swap(read, s, kind == GOOD ? ui.accent : kind == SLOW ? ui.warn : ui.muted);
         if (kind != IDLE) postDelayed(idle, 2600);
@@ -158,22 +132,20 @@ final class GesturePage extends ScrollView {
     /** Capa do player: degradê da marca com os chevrons, que disparam para o lado na troca de faixa. */
     private final class Art extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Chevrons chev = new Chevrons(0, 0);
+        private final Chevrons chev = new Chevrons();
         private float t = 1;
         private int dir = 1;
+        private ValueAnimator anim;
 
         Art() {
             super(ui.context);
-            chev.color(0xFF10130A);
+            chev.color(Ui.ON_LIME);
         }
 
         void shoot(int d) {
             dir = d;
-            if (!Ui.motion()) return;
-            ValueAnimator a = ValueAnimator.ofFloat(0, 1);
-            a.setDuration(520);
-            a.addUpdateListener(x -> { t = (float) x.getAnimatedValue(); invalidate(); });
-            a.start();
+            // linear por fora: a ida e a volta aplicam a própria curva no desenho
+            if (Ui.motion()) anim = Ui.animate(this, anim, 0, 1, 520, Ui.LINEAR, v -> t = v);
         }
 
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
@@ -205,12 +177,7 @@ final class GesturePage extends ScrollView {
         Bar() { super(ui.context); }
 
         void set(int v) {
-            if (anim != null) anim.cancel();
-            anim = ValueAnimator.ofFloat(level, v / (float) VOLUME_MAX);
-            anim.setDuration(240);
-            anim.setInterpolator(Ui.OUT);
-            anim.addUpdateListener(a -> { level = (float) a.getAnimatedValue(); invalidate(); });
-            anim.start();
+            anim = Ui.animate(this, anim, level, v / (float) VOLUME_MAX, 240, Ui.OUT, x -> level = x);
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -241,16 +208,11 @@ final class GesturePage extends ScrollView {
         }
 
         void flash() {
-            if (anim != null) anim.cancel();
-            anim = ValueAnimator.ofFloat(1, 0);
-            anim.setDuration(340);
-            anim.setInterpolator(Ui.IN_OUT);
-            anim.addUpdateListener(a -> { glow = (float) a.getAnimatedValue(); invalidate(); });
-            anim.start();
+            anim = Ui.animate(this, anim, 1, 0, 340, Ui.IN_OUT, v -> glow = v);
         }
 
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-            float r = ui.dp(25); // só os cantos de fora são redondos, acompanhando o contorno da tecla inteira
+            float r = ui.dp(Ui.CARD) - ui.hairline; // só os cantos de fora são redondos, por dentro do contorno da tecla inteira
             float[] radii = dir > 0 ? new float[]{r, r, r, r, 0, 0, 0, 0} : new float[]{0, 0, 0, 0, r, r, r, r};
             shape.rewind();
             shape.addRoundRect(0, 0, w, h, radii, Path.Direction.CW);

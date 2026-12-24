@@ -6,19 +6,19 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PathMeasure;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.Objects;
+
 /** Aba Início: o estado em letras grandes, o controle de ligar e o que falta para funcionar bem. */
-final class HomePage extends ScrollView {
+final class HomePage extends Page {
     private static final int OK = 0, WARN = 1, ERR = 2, INFO = 3;
 
     private final MainActivity host;
-    private final Ui ui;
-    private final LinearLayout col;
     private final Dot dot;
     private final TextView eyebrow, title, sub;
     private final SlideSwitch slide;
@@ -26,17 +26,9 @@ final class HomePage extends ScrollView {
     private final Paint linePaint = new Paint();
 
     HomePage(MainActivity host, Ui ui, boolean onlyLocked) {
-        super(host);
+        super(ui);
         this.host = host;
-        this.ui = ui;
         linePaint.setColor(ui.line);
-        setClipToPadding(false);
-        setFillViewport(true);
-
-        col = new LinearLayout(host);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(ui.dp(22), ui.dp(26), ui.dp(22), 0);
-        addView(col);
 
         LinearLayout status = new LinearLayout(host);
         status.setGravity(Gravity.CENTER_VERTICAL);
@@ -46,48 +38,44 @@ final class HomePage extends ScrollView {
         eyebrow.setPadding(ui.dp(4), 0, 0, 0);
         status.addView(eyebrow);
         // o ponto tem folga em volta para o anel pulsar: puxa a linha para o ponto alinhar com o título
-        LinearLayout.LayoutParams sp = block(0);
+        LinearLayout.LayoutParams sp = ui.below(0);
         sp.leftMargin = -ui.dp(6);
         col.addView(status, sp);
 
         title = ui.title("", 58);
-        col.addView(title, block(8));
+        col.addView(title, ui.below(8));
 
         sub = ui.text("", 15.5f, ui.muted, 400);
         sub.setLineSpacing(0, 1.3f);
         sub.setMaxWidth(ui.dp(290));
-        col.addView(sub, block(10));
+        col.addView(sub, ui.below(10));
 
         slide = new SlideSwitch(ui);
         slide.setListener(host::setEnabled);
-        LinearLayout.LayoutParams lp = block(26);
-        lp.height = ui.dp(68);
-        col.addView(slide, lp);
+        col.addView(slide, ui.below(26, 68));
 
         TextView reqLabel = ui.text("Requisitos", 13, ui.muted, 500);
         reqLabel.setPadding(0, 0, 0, ui.dp(8));
-        col.addView(reqLabel, block(28));
+        col.addView(reqLabel, ui.below(28));
 
-        LinearLayout reqs = new LinearLayout(host);
-        reqs.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout reqs = ui.column();
         if (Ui.motion()) reqs.setLayoutTransition(new LayoutTransition());
-        service = new Req("Serviço", v -> host.restartService());
-        battery = new Req("Bateria sem restrições", v -> host.openBattery());
-        Req autostart = new Req("Autostart", v -> host.openAppSettings());
+        service = new Req("Serviço", v -> host.sync());
+        battery = new Req("Bateria sem restrições", v -> host.openSystem(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS));
+        Req autostart = new Req("Autostart", v -> host.openSystem(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
         autostart.set(INFO, "Abrir");
         reqs.addView(service);
         reqs.addView(battery);
         reqs.addView(autostart);
-        col.addView(reqs, block(0));
+        col.addView(reqs, ui.below(0));
 
-        col.addView(preference(onlyLocked), block(18));
+        col.addView(preference(onlyLocked), ui.below(18));
     }
 
     private View preference(boolean onlyLocked) {
         LinearLayout row = new Row();
         row.setMinimumHeight(ui.dp(68));
-        LinearLayout texts = new LinearLayout(host);
-        texts.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout texts = ui.column();
         texts.addView(ui.text("Só com a tela bloqueada", 15, ui.ink, 400));
         TextView hint = ui.text("Desbloqueado, o volume fica normal.", 13, ui.muted, 400);
         hint.setPadding(0, ui.dp(3), 0, 0);
@@ -98,15 +86,6 @@ final class HomePage extends ScrollView {
         row.setOnClickListener(v -> toggle.toggle());
         return row;
     }
-
-    private LinearLayout.LayoutParams block(int topDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = ui.dp(topDp);
-        return lp;
-    }
-
-    /** Espaço no fim da rolagem para o conteúdo não ficar atrás da barra de abas. */
-    void inset(int bottom) { setPadding(0, 0, 0, bottom); }
 
     /** Entrada da tela: os blocos sobem em sequência. */
     void enter() {
@@ -123,7 +102,7 @@ final class HomePage extends ScrollView {
         ui.swap(title, stopped ? "Parado." : on ? "Ligado." : "Desligado.", stopped ? ui.err : ui.ink);
         ui.swap(sub, stopped ? "Reinicie o serviço para voltar a funcionar." : on ? "Dois toques rápidos no volume trocam a faixa."
                 : "O volume funciona como sempre.", ui.muted);
-        slide.setOn(on, true);
+        slide.setOn(on);
         slide.setAlive(on && running);
         service.setVisibility(on ? VISIBLE : GONE);
         service.set(stopped ? ERR : starting ? INFO : OK, stopped ? "Reiniciar" : null);
@@ -139,7 +118,7 @@ final class HomePage extends ScrollView {
         }
 
         @Override protected void onDraw(Canvas c) {
-            c.drawRect(0, 0, getWidth(), Math.max(1, ui.dp(1)), linePaint);
+            c.drawRect(0, 0, getWidth(), ui.hairline, linePaint);
         }
     }
 
@@ -147,6 +126,8 @@ final class HomePage extends ScrollView {
     private final class Req extends Row {
         private final Badge badge = new Badge();
         private final TextView action;
+        private int state = -1;
+        private String act;
 
         Req(String name, OnClickListener click) {
             setMinimumHeight(ui.dp(54));
@@ -154,21 +135,21 @@ final class HomePage extends ScrollView {
             LayoutParams lp = new LayoutParams(0, -2, 1);
             lp.leftMargin = ui.dp(12);
             addView(ui.text(name, 15, ui.ink, 400), lp);
-            action = ui.text("", 13, ui.ink, 600);
-            action.setGravity(Gravity.CENTER);
-            action.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+            action = ui.pill("", 13, ui.ink, 600, 14, click);
             action.setVisibility(GONE);
-            ui.press(action, click);
             addView(action, new LayoutParams(-2, ui.dp(32)));
         }
 
         void set(int state, String act) {
+            if (state == this.state && Objects.equals(act, this.act)) return;
+            this.state = state;
+            this.act = act;
             badge.set(state);
             action.setVisibility(act == null ? GONE : VISIBLE);
             if (act == null) return;
             action.setText(act);
             action.setTextColor(state == ERR ? ui.err : state == WARN ? ui.warn : ui.ink);
-            action.setBackground(ui.round(state == ERR ? ui.errSoft : state == WARN ? ui.warnSoft : ui.surface2, 999));
+            action.setBackground(ui.round(state == ERR ? ui.errSoft : state == WARN ? ui.warnSoft : ui.surface2, Ui.PILL));
         }
     }
 
@@ -179,6 +160,7 @@ final class HomePage extends ScrollView {
         private final PathMeasure measure = new PathMeasure();
         private int state = INFO;
         private float t = 1;
+        private ValueAnimator anim;
 
         Badge() {
             super(host);
@@ -189,13 +171,7 @@ final class HomePage extends ScrollView {
         void set(int s) {
             if (s == state) return;
             state = s;
-            if (isLaidOut() && Ui.motion()) {
-                ValueAnimator a = ValueAnimator.ofFloat(0, 1);
-                a.setDuration(380);
-                a.setInterpolator(Ui.OUT);
-                a.addUpdateListener(x -> { t = (float) x.getAnimatedValue(); invalidate(); });
-                a.start();
-            }
+            if (isLaidOut() && Ui.motion()) anim = Ui.animate(this, anim, 0, 1, 380, Ui.OUT, v -> t = v);
             invalidate();
         }
 
@@ -230,12 +206,11 @@ final class HomePage extends ScrollView {
         }
     }
 
-    /** Ponto de estado ao lado do texto pequeno. Com tudo em dia, um anel pulsa devagar em volta dele. */
+    /** Ponto de estado ao lado do texto pequeno. Com tudo em dia, um anel se abre em volta dele de tempos em tempos. */
     private final class Dot extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Ui.Loop loop = new Ui.Loop(this, 2600);
+        private final Ui.Loop loop = new Ui.Loop(this, 1000, 1600);
         private int color;
-        private boolean pulse, shown;
 
         Dot() {
             super(host);
@@ -244,27 +219,19 @@ final class HomePage extends ScrollView {
 
         void set(int color, boolean pulse) {
             this.color = color;
-            this.pulse = pulse;
-            loop.run(shown && pulse);
+            loop.want(pulse);
             invalidate();
         }
 
         @Override public void onVisibilityAggregated(boolean visible) {
             super.onVisibilityAggregated(visible);
-            shown = visible;
-            loop.run(shown && pulse);
-        }
-
-        @Override protected void onDetachedFromWindow() {
-            super.onDetachedFromWindow();
-            shown = false;
-            loop.run(false);
+            loop.visible(visible);
         }
 
         @Override protected void onDraw(Canvas c) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f, r = ui.dp(4);
-            if (loop.running()) {
-                float k = Ui.OUT.getInterpolation(Math.min(1, loop.t * 1.6f));
+            if (loop.t > 0) {
+                float k = Ui.OUT.getInterpolation(loop.t);
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(ui.dp(1.5f));
                 p.setColor(Ui.alpha(color, .5f * (1 - k)));

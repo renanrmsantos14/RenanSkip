@@ -22,21 +22,20 @@ final class SlideSwitch extends android.view.View {
     private static final String OFF = "Deslize para ligar", ON = "Deslize para desligar";
 
     private final Ui ui;
-    private final Chevrons chev;
+    private final Chevrons chev = new Chevrons();
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix matrix = new Matrix();
+    private final Ui.Loop loop = new Ui.Loop(this, 2200, 1000);
     private final int slop;
     private LinearGradient shine;
     private Listener listener;
-    private final Ui.Loop loop = new Ui.Loop(this, 3200);
-    private boolean on, alive, dragging, shown;
+    private boolean on, alive, dragging;
     private float pos, pressed, downX, downY, downPos;
     private ValueAnimator settle, press;
 
     SlideSwitch(Ui ui) {
         super(ui.context);
         this.ui = ui;
-        chev = new Chevrons(0, 0);
         slop = ViewConfiguration.get(ui.context).getScaledTouchSlop();
         tp.setTextSize(ui.dp(15));
         tp.setTypeface(ui.face(500));
@@ -44,66 +43,48 @@ final class SlideSwitch extends android.view.View {
         setFocusable(true);
         setClickable(true);
         setContentDescription(OFF);
+        loops();
     }
 
     void setListener(Listener l) { listener = l; }
 
     /** Sincroniza com o estado real sem avisar o ouvinte. */
-    void setOn(boolean v, boolean animate) {
-        if (v == on && settle == null) return;
-        on = v;
-        setContentDescription(on ? ON : OFF);
-        if (animate && Ui.motion() && isLaidOut()) settleTo(on ? 1 : 0);
-        else { cancel(settle); settle = null; pos = on ? 1 : 0; invalidate(); }
-        loops();
+    void setOn(boolean v) {
+        if (v != on) apply(v);
     }
 
-    /** Ligado e sem pendência grave: os chevrons do polegar ganham o empurrão periódico. */
+    /** Ligado e com o serviço de pé: os chevrons do polegar ganham o empurrão periódico. */
     void setAlive(boolean v) {
-        if (alive == v) return;
         alive = v;
         loops();
     }
 
     private void commit(boolean v) {
         boolean changed = v != on;
-        on = v;
-        setContentDescription(on ? ON : OFF);
-        settleTo(on ? 1 : 0);
-        loops();
+        apply(v);
         if (changed) {
             Ui.haptic(this, true);
             if (listener != null) listener.onChange(on);
         }
     }
 
-    private void settleTo(float target) {
-        cancel(settle);
-        settle = ValueAnimator.ofFloat(pos, target);
-        settle.setDuration(420);
-        settle.setInterpolator(Ui.OUT);
-        settle.addUpdateListener(a -> { pos = (float) a.getAnimatedValue(); invalidate(); });
-        settle.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator a) { if (settle == a) settle = null; }
-        });
-        settle.start();
+    private void apply(boolean v) {
+        on = v;
+        setContentDescription(on ? ON : OFF);
+        if (isLaidOut()) settle();
+        else pos = on ? 1 : 0; // antes de aparecer não há o que animar
+        loops();
     }
 
-    /** O laço (brilho desligado, empurrão ligado) só roda com a tela à vista. */
-    private void loops() { loop.run(shown && (!on || alive)); }
+    /** Leva o polegar de onde estiver até a ponta do estado atual. */
+    private void settle() { settle = Ui.animate(this, settle, pos, on ? 1 : 0, 420, Ui.OUT, v -> pos = v); }
 
-    private static void cancel(ValueAnimator a) { if (a != null) a.cancel(); }
+    /** Brilho no rótulo enquanto desligado; empurrão nos chevrons enquanto ligado e de pé. */
+    private void loops() { loop.want(!on || alive); }
 
     @Override public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
-        shown = visible;
-        loops();
-    }
-
-    @Override protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        shown = false;
-        loops();
+        loop.visible(visible);
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
@@ -113,7 +94,7 @@ final class SlideSwitch extends android.view.View {
     private float travel() { return getWidth() - getHeight(); }
 
     @Override protected void onDraw(Canvas c) {
-        float w = getWidth(), h = getHeight(), rad = h / 2f, pad = ui.dp(5), td = h - 2 * pad, sw = Math.max(1, ui.dp(1));
+        float w = getWidth(), h = getHeight(), rad = h / 2f, pad = ui.dp(5), td = h - 2 * pad, sw = ui.hairline;
         float tx = pad + travel() * pos;
 
         p.setStyle(Paint.Style.FILL);
@@ -134,10 +115,11 @@ final class SlideSwitch extends android.view.View {
         float base = h / 2f - (tp.ascent() + tp.descent()) / 2f;
         float offAlpha = 1 - pos * 2.5f, onAlpha = (pos - .6f) * 2.5f;
         if (offAlpha > 0) {
-            // brilho que atravessa o rótulo, no primeiro terço de cada ciclo do laço
-            matrix.setTranslate(w * (-.6f + 1.6f * Math.min(1, loop.t * 3)), 0);
-            shine.setLocalMatrix(matrix);
-            tp.setShader(loop.running() ? shine : null);
+            if (loop.t > 0) { // o brilho atravessa o rótulo a cada passada do laço
+                matrix.setTranslate(w * (-.6f + 1.6f * loop.t), 0);
+                shine.setLocalMatrix(matrix);
+                tp.setShader(shine);
+            }
             tp.setColor(ui.muted);
             tp.setAlpha(Math.round(255 * Math.min(1, offAlpha)));
             c.drawText(OFF, (w + h) / 2f - pad, base, tp);
@@ -153,16 +135,15 @@ final class SlideSwitch extends android.view.View {
         c.drawCircle(cx, cy, r, p);
         float g = r * 1.2f; // lado do desenho dos chevrons
         chev.color(Ui.mix(ui.bg, ui.fill, pos));
-        chev.shift(nudge(loop.t - .03f), nudge(loop.t));
+        chev.shift(nudge((loop.t - .1f) / .9f), nudge(loop.t / .9f)); // o de trás sai um instante depois
         chev.setBounds(Math.round(cx - g / 2), Math.round(cy - g / 2), Math.round(cx + g / 2), Math.round(cy + g / 2));
         chev.draw(c);
     }
 
-    /** Empurrão dos chevrons: parado na maior parte do ciclo, vai e volta perto do fim. */
-    private float nudge(float t) {
-        if (!on || t < .72f) return 0;
-        float k = t < .84f ? (t - .72f) / .12f : 1 - (t - .84f) / .16f;
-        return .07f * Ui.IN_OUT.getInterpolation(Math.max(0, k));
+    /** Empurrão de um chevron ao longo da passada (x de 0 a 1): vai rápido, volta devagar. */
+    private float nudge(float x) {
+        if (!on || x <= 0 || x >= 1) return 0;
+        return .07f * Ui.IN_OUT.getInterpolation(x < .43f ? x / .43f : (1 - x) / .57f);
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
@@ -179,8 +160,7 @@ final class SlideSwitch extends android.view.View {
                 float dx = e.getX() - downX;
                 if (!dragging && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(e.getY() - downY)) {
                     dragging = true;
-                    cancel(settle);
-                    settle = null;
+                    if (settle != null) settle.cancel();
                     getParent().requestDisallowInterceptTouchEvent(true);
                 }
                 if (dragging) {
@@ -197,7 +177,7 @@ final class SlideSwitch extends android.view.View {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 pressTo(0);
-                settleTo(on ? 1 : 0);
+                settle();
                 return true;
             default:
                 return super.onTouchEvent(e);
@@ -211,12 +191,7 @@ final class SlideSwitch extends android.view.View {
     }
 
     private void pressTo(float target) {
-        cancel(press);
-        press = ValueAnimator.ofFloat(pressed, target);
-        press.setDuration(target > 0 ? 120 : 220);
-        press.setInterpolator(Ui.OUT);
-        press.addUpdateListener(a -> { pressed = (float) a.getAnimatedValue(); invalidate(); });
-        press.start();
+        press = Ui.animate(this, press, pressed, target, target > 0 ? 120 : 220, Ui.OUT, v -> pressed = v);
     }
 
     @Override public CharSequence getAccessibilityClassName() { return Switch.class.getName(); }

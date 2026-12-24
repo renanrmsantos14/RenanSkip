@@ -1,5 +1,7 @@
 package br.renan.renanskip;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.content.Context;
@@ -7,10 +9,13 @@ import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.LinearInterpolator;
 import android.view.animation.PathInterpolator;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /** Tema (claro/escuro), medidas, tipos e movimento. Uma instância por tela; as decisões estão no DESIGN.md. */
@@ -19,18 +24,25 @@ final class Ui {
     static final TimeInterpolator OUT = new PathInterpolator(.23f, 1f, .32f, 1f);
     /** Para o que se move já estando na tela. */
     static final TimeInterpolator IN_OUT = new PathInterpolator(.77f, 0f, .175f, 1f);
-    static final int LIME = 0xFFC8FF3D;
+    /** Para quem aplica a própria curva por dentro (fases com tempos diferentes). */
+    static final TimeInterpolator LINEAR = new LinearInterpolator();
+    static final int LIME = 0xFFC8FF3D, ON_LIME = 0xFF10130A;
+    /** Medidas em dp: margem lateral e topo das abas, raio de pílula e de cartão. */
+    static final int SIDE = 22, TOP = 26, PILL = 999, CARD = 26;
 
     final Context context;
     final boolean dark;
     final int bg, surface, surface2, line, ink, muted, fill, fillInk, accent, accentSoft, warn, warnSoft, err, errSoft;
+    /** Espessura dos fios e contornos: 1dp, nunca menos de 1px. */
+    final int hairline;
     private final float density;
 
     Ui(Context c) {
         context = c;
         density = c.getResources().getDisplayMetrics().density;
+        hairline = Math.max(1, dp(1));
         dark = (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        bg = dark ? 0xFF0B0C0E : 0xFFF5F4F0;
+        bg = dark ? 0xFF0B0C0E : 0xFFF5F4F0; // o mesmo valor está em res/values*/themes.xml (fundo da janela ao abrir)
         surface = dark ? 0xFF15171A : 0xFFFFFFFF;
         surface2 = dark ? 0xFF1F2227 : 0xFFECEAE4;
         line = dark ? 0xFF2A2D33 : 0xFFE2E0D9;
@@ -38,7 +50,7 @@ final class Ui {
         muted = dark ? 0xFF9BA0A8 : 0xFF6B6A67;
         // "Ligado" é lima no escuro e tinta no claro (a lima some em fundo claro); o conteúdo por cima inverte.
         fill = dark ? LIME : 0xFF17181A;
-        fillInk = dark ? 0xFF10130A : LIME;
+        fillInk = dark ? ON_LIME : LIME;
         accent = dark ? LIME : 0xFF3F6B12;
         accentSoft = dark ? 0xFF222B12 : 0xFFE8F2D6;
         warn = dark ? 0xFFF5B94A : 0xFF8A5C00;
@@ -51,6 +63,8 @@ final class Ui {
 
     /** Animações do sistema ligadas? Com "remover animações", nada fica em laço e tudo vai direto ao estado final. */
     static boolean motion() { return ValueAnimator.areAnimatorsEnabled(); }
+
+    // ---------- texto e formas ----------
 
     Typeface face(int weight) {
         if (Build.VERSION.SDK_INT >= 28) return Typeface.create(Typeface.DEFAULT, weight, false);
@@ -76,6 +90,15 @@ final class Ui {
         return t;
     }
 
+    /** Botão de texto em pílula, com folga lateral e resposta ao toque. O fundo fica com quem usa. */
+    TextView pill(String label, float sp, int color, int weight, int padDp, View.OnClickListener click) {
+        TextView t = text(label, sp, color, weight);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(padDp), 0, dp(padDp), 0);
+        press(t, click);
+        return t;
+    }
+
     GradientDrawable round(int color, float radiusDp) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
@@ -85,8 +108,53 @@ final class Ui {
 
     GradientDrawable outlined(int color, float radiusDp) {
         GradientDrawable d = round(color, radiusDp);
-        d.setStroke(Math.max(1, dp(1)), line);
+        d.setStroke(hairline, line);
         return d;
+    }
+
+    LinearLayout column() {
+        LinearLayout l = new LinearLayout(context);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    /** Bloco de largura cheia numa coluna, afastado do de cima; a altura é a do conteúdo. */
+    LinearLayout.LayoutParams below(int topDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(topDp);
+        return lp;
+    }
+
+    LinearLayout.LayoutParams below(int topDp, int heightDp) {
+        LinearLayout.LayoutParams lp = below(topDp);
+        lp.height = dp(heightDp);
+        return lp;
+    }
+
+    // ---------- movimento ----------
+
+    interface Step { void at(float v); }
+
+    /**
+     * Anima um número de um valor a outro e redesenha a view a cada passo. "old" é a animação anterior da
+     * mesma coisa, cancelada antes; guarde o retorno para a próxima vez.
+     */
+    static ValueAnimator animate(View view, ValueAnimator old, float from, float to, long ms, TimeInterpolator curve, Step step) {
+        if (old != null) old.cancel();
+        ValueAnimator a = ValueAnimator.ofFloat(from, to);
+        a.setDuration(ms);
+        a.setInterpolator(curve);
+        a.addUpdateListener(x -> { step.at((float) x.getAnimatedValue()); view.invalidate(); });
+        a.start();
+        return a;
+    }
+
+    /** Faz a view surgir, vinda de um deslocamento (em px). */
+    static void enter(View v, float dx, float dy, long ms, long delay) {
+        v.setAlpha(0);
+        v.setTranslationX(dx);
+        v.setTranslationY(dy);
+        v.animate().alpha(1).translationX(0).translationY(0).setStartDelay(delay).setDuration(ms).setInterpolator(OUT);
     }
 
     /** Botão: encolhe um pouco ao toque (confirma que ouviu) e volta ao soltar. */
@@ -107,50 +175,58 @@ final class Ui {
         t.setTextColor(color);
         if (s.contentEquals(t.getText())) return;
         t.setText(s);
-        if (!motion() || !t.isLaidOut()) return;
-        t.setAlpha(0);
-        t.setTranslationY(dp(6));
-        t.animate().alpha(1).translationY(0).setStartDelay(0).setDuration(260).setInterpolator(OUT);
+        if (motion() && t.isLaidOut()) enter(t, 0, dp(6), 260, 0);
     }
 
     /** Entrada da tela: cada bloco sobe e aparece, um logo depois do outro. */
     void rise(View v, int order) {
-        if (!motion()) return;
-        v.setAlpha(0);
-        v.setTranslationY(dp(12));
-        v.animate().alpha(1).translationY(0).setStartDelay(60L * order).setDuration(450).setInterpolator(OUT);
+        if (motion()) enter(v, 0, dp(12), 450, 60L * order);
     }
 
-    /** Animação em laço de uma view: 0 a 1, linear, sem fim. Quem usa decide quando roda (visível, com movimento ligado). */
+    /**
+     * Animação que se repete numa view: descansa, depois "t" vai de 0 a 1, e de novo. No descanso t fica em 0
+     * e nada é redesenhado. Só roda quando é desejada, a view está à vista e as animações do sistema estão
+     * ligadas; a view avisa a visibilidade em onVisibilityAggregated.
+     */
     static final class Loop {
         private final View view;
-        private final long ms;
+        private final long restMs, playMs;
+        private final Runnable play = this::play;
         private ValueAnimator anim;
+        private boolean want, shown, running;
         float t;
 
-        Loop(View view, long ms) {
+        Loop(View view, long restMs, long playMs) {
             this.view = view;
-            this.ms = ms;
+            this.restMs = restMs;
+            this.playMs = playMs;
         }
 
-        boolean running() { return anim != null; }
+        void want(boolean v) { want = v; update(); }
 
-        void run(boolean want) {
-            want &= motion();
-            if (want == running()) return;
-            if (!want) {
-                anim.cancel();
-                anim = null;
-                t = 0;
-            } else {
-                anim = ValueAnimator.ofFloat(0, 1);
-                anim.setDuration(ms);
-                anim.setInterpolator(new android.view.animation.LinearInterpolator());
-                anim.setRepeatCount(ValueAnimator.INFINITE);
-                anim.addUpdateListener(a -> { t = (float) a.getAnimatedValue(); view.invalidate(); });
-                anim.start();
-            }
+        void visible(boolean v) { shown = v; update(); }
+
+        private void update() {
+            boolean run = want && shown && motion();
+            if (run == running) return;
+            running = run;
+            view.removeCallbacks(play);
+            if (anim != null) anim.cancel();
+            t = 0;
+            if (run) view.postDelayed(play, restMs);
             view.invalidate();
+        }
+
+        private void play() {
+            anim = animate(view, null, 0, 1, playMs, LINEAR, v -> t = v);
+            anim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator a) {
+                    if (!running || anim != a) return; // cancelada: quem cancelou já cuidou do resto
+                    t = 0;
+                    view.invalidate();
+                    view.postDelayed(play, restMs);
+                }
+            });
         }
     }
 
@@ -159,6 +235,8 @@ final class Ui {
                 : Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.VIRTUAL_KEY;
         v.performHapticFeedback(kind);
     }
+
+    // ---------- cor ----------
 
     /** Mistura duas cores (t de 0 a 1), canal a canal. */
     static int mix(int a, int b, float t) {
