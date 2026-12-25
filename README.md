@@ -18,7 +18,7 @@ A tentativa com `MediaSession` remota (v0.0.3–v0.0.5) não recebeu as teclas n
 ## Serviço vivo com economia de energia
 O HyperOS encerra apps em segundo plano, mais ainda com a economia de energia ligada. O que o app faz:
 - **Vigia:** com a bateria liberada, um alarme a cada 10 a 18 min religa o serviço se o processo morreu. Não cobre a "parada forçada" do sistema: nela o Android apaga os alarmes e o serviço só volta quando o app é aberto.
-- **Quedas:** ao voltar, o serviço lê do Android por que o processo morreu (Android 11+) e mostra no cartão Diagnóstico a hora, o motivo e quanto tempo ficou parado. A linha "serviço iniciou" diz quem religou (`via app`, `vigia`, `sistema`, `boot` ou `atualização`) e o estado da economia, da bateria e do Autostart.
+- **Quedas:** ao voltar, o serviço lê do Android por que o processo morreu (Android 11+) e mostra na aba Registro a hora, o motivo e quanto tempo ficou parado. A linha "serviço iniciou" diz quem religou (`via app`, `vigia`, `sistema`, `boot` ou `atualização`) e o estado da economia, da bateria e do Autostart.
 - **Requisitos:** a tela avisa quando a economia está ligada sem a bateria liberada, lê o Autostart do HyperOS e abre direto as telas de Autostart e de economia do app.
 
 ## Build e instalação

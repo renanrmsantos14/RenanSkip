@@ -46,6 +46,14 @@ abre() {
     tela
   fi
 }
+aba() { # toca na aba com este nome, na barra de baixo
+  tela
+  local p; p="$(centro "text=\"$1\"")"
+  [ -n "$p" ] || falha "aba $1 não está na tela"
+  # shellcheck disable=SC2086
+  adb shell input tap $p
+  sleep 1
+}
 sai() { adb shell input keyevent KEYCODE_HOME; sleep 3; }
 mata() { ANTES="$(pid)"; adb shell kill -9 "$ANTES"; }
 
@@ -97,10 +105,9 @@ espera "queda registrada com motivo e tempo parado" 20 tem 'queda: .* parado '
 espera "início registrado como religado pelo sistema" 10 tem 'serviço iniciou .* via sistema'
 abre
 print 2-depois-da-queda
-read -r W H < <(adb shell wm size | tr -d '\r' | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
-adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 5)) 300
-adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 5)) 300
-print 3-diagnostico
+aba Registro
+print 3-registro
+aba Início
 
 # 3. Serviço parado pelo sistema: o alarme do vigia está agendado e o caminho dele religa.
 sai
