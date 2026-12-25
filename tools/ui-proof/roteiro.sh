@@ -60,7 +60,7 @@ adb shell settings put system screen_off_timeout 1800000
 
 # ---------- as três abas, num tema ($1 = no: claro, yes: escuro) ----------
 telas() {
-  local t caixa v tecla; [ "$1" = no ] && t=claro || t=escuro
+  local t caixa v tecla vez d; [ "$1" = no ] && t=claro || t=escuro
   nota "— tema $t —"
   zerar -; tema "$1"; abrir
   confere "Desligado." "abre desligado"
@@ -79,11 +79,16 @@ telas() {
   # volume fora da aba Gesto: o serviço vê os toques e registra (tela desbloqueada: não troca a faixa).
   # Sem nada tocando e com o painel de volume fechado, os primeiros toques só abrem o painel (o volume não muda):
   # um toque abre o painel e, 1 s depois, vêm os três que contam: o 2º logo depois do 1º (duplo), o 3º devagar (lento).
-  # A tecla é o − quando há de onde descer e o + quando não há.
-  v=$(volume); [ "${v:-5}" -ge 3 ] && tecla=25 || tecla=24
-  adb shell input keyevent $tecla; sleep 1
-  adb shell "input keyevent $tecla & sleep 0.12; input keyevent $tecla & sleep 0.5; input keyevent $tecla; wait"; sleep 2
-  nota "três toques na tecla de volume fora da aba Gesto: mídia $v → $(volume)"
+  # A tecla é o − quando há de onde descer e o + quando não há. Cada toque é um processo `input`, que demora a
+  # subir: o intervalo real varia ~±150 ms, então repete (até 3 vezes) enquanto o serviço não tiver visto os dois.
+  v=$(volume)
+  for vez in 1 2 3; do
+    [ "$(volume)" -ge 4 ] 2>/dev/null && tecla=25 || tecla=24
+    adb shell input keyevent $tecla; sleep 1
+    adb shell "input keyevent $tecla & sleep 0.05; input keyevent $tecla & sleep 0.55; input keyevent $tecla; wait"; sleep 2
+    d=$(diario); [[ $d == *"→ duplo"* && $d == *"→ lento"* ]] && break
+  done
+  nota "toques de volume fora da aba Gesto: $vez tentativa(s), mídia $v → $(volume)"
 
   toque "Gesto"
   print "4-gesto-$t" 0.5
