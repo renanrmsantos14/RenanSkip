@@ -95,14 +95,14 @@ final class HomePage extends Page {
      * "starting": o serviço acabou de ser pedido e ainda não subiu; não conta como parado.
      * "autostartOn": null quando o aparelho não informa (fora do HyperOS). "falls": quedas do serviço em 24 h.
      */
-    void render(boolean on, boolean running, boolean starting, boolean batteryOk, boolean saver, Boolean autostartOn, int falls) {
+    void render(boolean on, boolean running, boolean starting, boolean batteryOk, boolean powerSave, Boolean autostartOn, int falls) {
         boolean stopped = on && !running && !starting;
         // Com a economia de energia ligada, a falta da liberação deixa de ser pendência e vira erro.
-        int bat = batteryOk ? OK : saver ? ERR : WARN, auto = autostartOn == null ? INFO : autostartOn ? OK : WARN;
-        int pending = (bat == OK ? 0 : 1) + (auto == WARN ? 1 : 0);
-        boolean healthy = on && running && pending == 0;
+        int bat = batteryOk ? OK : powerSave ? ERR : WARN, auto = autostartOn == null ? INFO : autostartOn ? OK : WARN;
+        int pending = (bat == WARN ? 1 : 0) + (auto == WARN ? 1 : 0);
+        boolean healthy = on && running && bat == OK && pending == 0;
         dot.set(stopped || bat == ERR ? ui.err : pending > 0 ? ui.warn : healthy ? ui.accent : ui.muted, healthy);
-        ui.swap(eyebrow, stopped ? "Serviço encerrado pelo sistema" : starting ? "Iniciando…"
+        ui.swap(eyebrow, stopped ? "Serviço encerrado pelo sistema" : starting ? "Iniciando…" : bat == ERR ? "1 erro nos requisitos"
                 : pending > 0 ? (pending == 1 ? "1 pendência" : pending + " pendências")
                 : on ? "Serviço rodando" : "Pronto para ligar", ui.muted);
         ui.swap(title, stopped ? "Parado." : on ? "Ligado." : "Desligado.", stopped ? ui.err : ui.ink);

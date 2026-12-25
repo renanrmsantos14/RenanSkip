@@ -170,6 +170,7 @@ public class MainActivity extends Activity {
         View out = pages[tab], in = pages[index];
         tab = index;
         nav.select(index);
+        if (index == HOME) render(); // o Registro pode ter limpado as quedas que a Início conta
         for (View p : pages) {
             p.animate().cancel();
             if (p != out && p != in) p.setVisibility(View.GONE);

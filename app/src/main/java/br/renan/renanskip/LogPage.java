@@ -9,7 +9,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
 import android.text.SpannableString;
-import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
@@ -66,13 +65,17 @@ final class LogPage extends LinearLayout {
         build.setPadding(side, ui.dp(8), side, ui.dp(12));
         addView(build);
 
+        // O quadro de quedas é o cabeçalho da lista: rola junto com os eventos e some sem deixar espaço.
         falls = ui.column();
         falls.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(11));
-        LayoutParams fp = new LayoutParams(-1, -2);
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-1, -2);
         fp.setMargins(side, 0, side, ui.dp(12));
-        addView(falls, fp);
+        FrameLayout top = new FrameLayout(host);
+        top.addView(falls, fp);
 
         list = new ListView(host);
+        list.addHeaderView(top, null, false);
+        list.setHeaderDividersEnabled(false);
         list.setAdapter(events);
         list.setDivider(new InsetDrawable(new ColorDrawable(ui.line), side, 0, side, 0));
         list.setDividerHeight(ui.hairline);
@@ -92,7 +95,9 @@ final class LogPage extends LinearLayout {
     @Override public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
         removeCallbacks(tick);
-        if (visible) tick();
+        if (!visible) return;
+        seen = -1; // relê ao voltar: "em 24 h" muda com o relógio, não só com o arquivo
+        tick();
     }
 
     private void tick() {
@@ -111,7 +116,7 @@ final class LogPage extends LinearLayout {
         empty.setVisibility(raw.isEmpty() && falls.getVisibility() == GONE ? VISIBLE : GONE);
     }
 
-    /** Quadro das quedas do serviço: quantas em 24 h e as últimas, uma por linha (o texto inteiro vai no Copiar). */
+    /** Quadro das quedas do serviço: quantas em 24 h e as últimas, da mais nova para a mais antiga. */
     private void falls(List<String> quedas, long now) {
         falls.removeAllViews();
         falls.setVisibility(quedas.isEmpty() ? GONE : VISIBLE);
@@ -123,9 +128,7 @@ final class LogPage extends LinearLayout {
         for (int i = 1; i < lines.length; i++) {
             TextView t = ui.text(lines[i], 11.5f, ui.ink, 400);
             t.setTypeface(Typeface.MONOSPACE);
-            t.setSingleLine();
-            t.setEllipsize(TextUtils.TruncateAt.END);
-            t.setPadding(0, ui.dp(5), 0, 0);
+            t.setPadding(0, ui.dp(6), 0, 0);
             falls.addView(t);
         }
     }
