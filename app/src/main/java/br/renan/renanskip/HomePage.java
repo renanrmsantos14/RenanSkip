@@ -20,7 +20,7 @@ final class HomePage extends Page {
     private final Dot dot;
     private final TextView eyebrow, title, sub;
     private final SlideSwitch slide;
-    private final Req service, battery;
+    private final Req service, battery, autostart;
     private final Paint linePaint = new Paint();
 
     HomePage(MainActivity host, Ui ui, boolean onlyLocked) {
@@ -59,10 +59,12 @@ final class HomePage extends Page {
         if (Ui.motion()) reqs.setLayoutTransition(new LayoutTransition());
         service = new Req("Serviço", v -> host.sync());
         battery = new Req("Bateria sem restrições", v -> host.openSystem(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS));
-        Req autostart = new Req("Autostart", v -> host.openSystem(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
-        autostart.set(INFO, "Abrir");
+        Req saver = new Req("Economia do HyperOS", v -> Sistema.abrirEconomiaDoApp(host));
+        saver.set(INFO, "Escolha Sem restrições e trave o app nos recentes.", "Abrir");
+        autostart = new Req("Autostart", v -> Sistema.abrirAutostart(host));
         reqs.addView(service);
         reqs.addView(battery);
+        reqs.addView(saver);
         reqs.addView(autostart);
         col.addView(reqs, ui.below(0));
 
@@ -89,12 +91,19 @@ final class HomePage extends Page {
         for (int i = 0; i < col.getChildCount(); i++) ui.rise(col.getChildAt(i), i + 1);
     }
 
-    /** "starting": o serviço acabou de ser pedido e ainda não subiu; não conta como parado. */
-    void render(boolean on, boolean running, boolean starting, boolean batteryOk) {
+    /**
+     * "starting": o serviço acabou de ser pedido e ainda não subiu; não conta como parado.
+     * "autostartOn": null quando o aparelho não informa (fora do HyperOS). "falls": quedas do serviço em 24 h.
+     */
+    void render(boolean on, boolean running, boolean starting, boolean batteryOk, boolean saver, Boolean autostartOn, int falls) {
         boolean stopped = on && !running && !starting;
-        boolean healthy = on && running && batteryOk;
-        dot.set(stopped ? ui.err : !batteryOk ? ui.warn : healthy ? ui.accent : ui.muted, healthy);
-        ui.swap(eyebrow, stopped ? "Serviço encerrado pelo sistema" : starting ? "Iniciando…" : !batteryOk ? "1 pendência"
+        // Com a economia de energia ligada, a falta da liberação deixa de ser pendência e vira erro.
+        int bat = batteryOk ? OK : saver ? ERR : WARN, auto = autostartOn == null ? INFO : autostartOn ? OK : WARN;
+        int pending = (bat == OK ? 0 : 1) + (auto == WARN ? 1 : 0);
+        boolean healthy = on && running && pending == 0;
+        dot.set(stopped || bat == ERR ? ui.err : pending > 0 ? ui.warn : healthy ? ui.accent : ui.muted, healthy);
+        ui.swap(eyebrow, stopped ? "Serviço encerrado pelo sistema" : starting ? "Iniciando…"
+                : pending > 0 ? (pending == 1 ? "1 pendência" : pending + " pendências")
                 : on ? "Serviço rodando" : "Pronto para ligar", ui.muted);
         ui.swap(title, stopped ? "Parado." : on ? "Ligado." : "Desligado.", stopped ? ui.err : ui.ink);
         ui.swap(sub, stopped ? "Reinicie o serviço para voltar a funcionar." : on ? "Dois toques rápidos no volume trocam a faixa."
@@ -102,8 +111,9 @@ final class HomePage extends Page {
         slide.setOn(on);
         slide.setAlive(on && running);
         service.setVisibility(on ? VISIBLE : GONE);
-        service.set(stopped ? ERR : starting ? INFO : OK, stopped ? "Reiniciar" : null);
-        battery.set(batteryOk ? OK : WARN, batteryOk ? null : "Liberar");
+        service.set(stopped ? ERR : starting ? INFO : OK, falls > 0 && !stopped ? "Caiu " + falls + "× em 24 h." : null, stopped ? "Reiniciar" : null);
+        battery.set(bat, bat == ERR ? "Economia de energia ligada: o sistema encerra o app." : null, batteryOk ? null : "Liberar");
+        autostart.set(auto, auto == WARN ? "Desligado: o serviço não volta sozinho." : null, auto == OK ? null : "Abrir");
     }
 
     /** Linha com um fio em cima, usada na lista de requisitos e na preferência. */
@@ -119,25 +129,35 @@ final class HomePage extends Page {
         }
     }
 
-    /** Requisito: selo de estado, nome e, quando há o que fazer, o botão da ação. */
+    /** Requisito: selo de estado, nome, uma nota quando ela diz o que está errado ou o que fazer, e o botão da ação. */
     private final class Req extends Row {
         private final Badge badge = new Badge();
-        private final TextView action;
+        private final TextView note, action;
 
         Req(String name, OnClickListener click) {
             setOnClickListener(click); // a linha inteira é o alvo do toque; o botão sozinho é pequeno
             setMinimumHeight(ui.dp(54));
             addView(badge, new LayoutParams(ui.dp(22), ui.dp(22)));
+            LinearLayout texts = ui.column();
+            texts.setPadding(0, ui.dp(10), 0, ui.dp(10));
+            texts.addView(ui.text(name, 15, ui.ink, 400));
+            note = ui.text("", 13, ui.muted, 400);
+            note.setPadding(0, ui.dp(3), 0, 0);
+            note.setVisibility(GONE);
+            texts.addView(note);
             LayoutParams lp = new LayoutParams(0, -2, 1);
-            lp.leftMargin = ui.dp(12);
-            addView(ui.text(name, 15, ui.ink, 400), lp);
+            lp.leftMargin = lp.rightMargin = ui.dp(12);
+            addView(texts, lp);
             action = ui.pill("", 13, ui.ink, 600, 14, click);
             action.setVisibility(GONE);
             addView(action, new LayoutParams(-2, ui.dp(32)));
         }
 
-        void set(int state, String act) {
+        void set(int state, String hint, String act) {
             badge.set(state);
+            note.setVisibility(hint == null ? GONE : VISIBLE);
+            note.setText(hint);
+            note.setTextColor(state == ERR ? ui.err : ui.muted);
             action.setVisibility(act == null ? GONE : VISIBLE);
             setClickable(act != null);
             if (act == null) return;

@@ -8,6 +8,10 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
+import android.text.SpannableString;
+import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,8 +27,9 @@ import java.util.List;
 import java.util.regex.Matcher;
 
 /**
- * Aba Registro: os eventos do serviço em linha do tempo, do mais novo para o mais antigo. "Copiar" leva o
- * texto bruto do diagnóstico (é o que serve para investigar); a lista só o apresenta de forma legível.
+ * Aba Registro: as quedas do serviço num quadro e os eventos em linha do tempo, do mais novo para o mais antigo.
+ * "Copiar" leva o texto bruto das quedas e do diagnóstico (é o que serve para investigar); a tela só o apresenta
+ * de forma legível.
  */
 final class LogPage extends LinearLayout {
     private static final long REFRESH_MS = 1500;
@@ -32,6 +37,7 @@ final class LogPage extends LinearLayout {
     private final MainActivity host;
     private final Ui ui;
     private final ListView list;
+    private final LinearLayout falls;
     private final TextView empty;
     private final Events events = new Events();
     private final Runnable tick = this::tick;
@@ -59,6 +65,12 @@ final class LogPage extends LinearLayout {
         build.setTypeface(Typeface.MONOSPACE);
         build.setPadding(side, ui.dp(8), side, ui.dp(12));
         addView(build);
+
+        falls = ui.column();
+        falls.setPadding(ui.dp(14), ui.dp(11), ui.dp(14), ui.dp(11));
+        LayoutParams fp = new LayoutParams(-1, -2);
+        fp.setMargins(side, 0, side, ui.dp(12));
+        addView(falls, fp);
 
         list = new ListView(host);
         list.setAdapter(events);
@@ -92,14 +104,34 @@ final class LogPage extends LinearLayout {
         long stamp = Diag.stamp(host);
         if (stamp == seen) return;
         seen = stamp;
-        raw = Diag.read(host);
+        raw = Diag.lines(host, Diag.FILE);
         Collections.reverse(raw);
         events.notifyDataSetChanged();
-        empty.setVisibility(raw.isEmpty() ? VISIBLE : GONE);
+        falls(Quedas.ler(host), System.currentTimeMillis());
+        empty.setVisibility(raw.isEmpty() && falls.getVisibility() == GONE ? VISIBLE : GONE);
+    }
+
+    /** Quadro das quedas do serviço: quantas em 24 h e as últimas, uma por linha (o texto inteiro vai no Copiar). */
+    private void falls(List<String> quedas, long now) {
+        falls.removeAllViews();
+        falls.setVisibility(quedas.isEmpty() ? GONE : VISIBLE);
+        if (quedas.isEmpty()) return;
+        boolean recent = Quedas.em24h(quedas, now) > 0;
+        falls.setBackground(ui.round(recent ? ui.warnSoft : ui.surface2, 14));
+        String[] lines = Quedas.resumo(quedas, now).split("\n");
+        falls.addView(ui.text(lines[0], 13, recent ? ui.warn : ui.muted, 600));
+        for (int i = 1; i < lines.length; i++) {
+            TextView t = ui.text(lines[i], 11.5f, ui.ink, 400);
+            t.setTypeface(Typeface.MONOSPACE);
+            t.setSingleLine();
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setPadding(0, ui.dp(5), 0, 0);
+            falls.addView(t);
+        }
     }
 
     private void copy() {
-        host.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("diag", String.join("\n", Diag.read(host))));
+        host.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("diag", Diag.relatorio(host)));
         // do Android 13 em diante o próprio sistema avisa que copiou
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(host, "Diagnóstico copiado", Toast.LENGTH_SHORT).show();
     }
@@ -130,23 +162,37 @@ final class LogPage extends LinearLayout {
         }
     }
 
-    /** Uma linha do diagnóstico em hora, texto e, nos toques, a etiqueta com o intervalo (duplo ou lento). */
+    /**
+     * Uma linha do diagnóstico em hora, texto e etiqueta: nos toques, o intervalo (duplo ou lento); na queda, "queda".
+     * O que vem depois do primeiro " · " (versão, quem religou, estado do aparelho) desce para uma linha apagada.
+     */
     private void bind(String line, TextView time, TextView text, TextView tag) {
         String msg = Diag.message(line), label = null;
-        boolean good = false;
+        int fg = ui.warn, bg = ui.warnSoft;
         Matcher tap = SkipService.TAP_LINE.matcher(msg);
         if (tap.matches()) {
             String kind = tap.group(3); // quem sabe se foi duplo ou lento é o serviço: só ele viu a direção do toque anterior
-            good = "duplo".equals(kind);
+            if ("duplo".equals(kind)) { fg = ui.accent; bg = ui.accentSoft; }
             msg = "toque " + tap.group(1);
             if (kind != null) label = kind + " · " + tap.group(2) + " ms";
+        } else if (msg.startsWith(SkipService.FALL_LINE)) {
+            msg = msg.substring(SkipService.FALL_LINE.length());
+            label = "queda";
+            fg = ui.err;
+            bg = ui.errSoft;
         }
         time.setText(Diag.time(line));
-        text.setText(msg.replace("→", " → "));
+        int cut = msg.indexOf(" · ");
+        SpannableString s = new SpannableString(cut < 0 ? msg.replace("→", " → ") : msg.substring(0, cut) + "\n" + msg.substring(cut + 3));
+        if (cut >= 0) {
+            s.setSpan(new ForegroundColorSpan(ui.muted), cut, s.length(), 0);
+            s.setSpan(new RelativeSizeSpan(.88f), cut, s.length(), 0);
+        }
+        text.setText(s);
         tag.setVisibility(label == null ? GONE : VISIBLE);
         if (label == null) return;
         tag.setText(label);
-        tag.setTextColor(good ? ui.accent : ui.warn);
-        ((GradientDrawable) tag.getBackground()).setColor(good ? ui.accentSoft : ui.warnSoft);
+        tag.setTextColor(fg);
+        ((GradientDrawable) tag.getBackground()).setColor(bg);
     }
 }

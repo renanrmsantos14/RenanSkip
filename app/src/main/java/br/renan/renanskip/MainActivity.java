@@ -15,7 +15,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.SpannableStringBuilder;
@@ -135,7 +134,7 @@ public class MainActivity extends Activity {
 
     /** Liga ou desliga o serviço conforme a preferência; também é o "Reiniciar" quando o sistema o encerrou. */
     void sync() {
-        SkipService.sync(this);
+        SkipService.sync(this, "app");
         startingUntil = SystemClock.uptimeMillis() + STARTING_MS;
         render();
         handler.removeCallbacks(rerender);
@@ -145,8 +144,8 @@ public class MainActivity extends Activity {
     private void render() {
         boolean on = prefs.getBoolean(SkipService.KEY_ENABLED, false), running = SkipService.running;
         boolean starting = on && !running && SystemClock.uptimeMillis() < startingUntil;
-        boolean battery = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
-        home.render(on, running, starting, battery);
+        home.render(on, running, starting, Sistema.bateriaLiberada(this), Sistema.economia(this), Sistema.autostart(this),
+                Quedas.em24h(Quedas.ler(this), System.currentTimeMillis()));
     }
 
     void setEnabled(boolean on) {
@@ -159,7 +158,7 @@ public class MainActivity extends Activity {
 
     void setOnlyLocked(boolean on) { prefs.edit().putBoolean(SkipService.KEY_ONLY_LOCKED, on).apply(); }
 
-    /** Abre uma tela do sistema que diz respeito a este app (bateria, detalhes do app, instalar apps). */
+    /** Abre uma tela do sistema que diz respeito a este app (bateria, instalar apps). */
     void openSystem(String action) {
         startActivity(new Intent(action, Uri.parse("package:" + getPackageName())));
     }

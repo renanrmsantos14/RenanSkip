@@ -5,7 +5,7 @@ description: "Verifica a interface do RenanSkip (abas Início, Gesto e Registro,
 # Verificar interface
 
 ## Cobre
-- Código: `MainActivity` (cabeçalho, abas, selo de versão), `HomePage`, `GesturePage`, `LogPage`, `Page`, `Ui`, `SlideSwitch`, `Toggle`, `NavBar`, `Chevrons`, `res/values*/themes.xml`; no `SkipService`, só o que a tela lê (`running`, `onState`, `TAP_LINE`, `DOUBLE_TAP_MS`, `SLOW_MAX_MS`).
+- Código: `MainActivity` (cabeçalho, abas, selo de versão), `HomePage`, `GesturePage`, `LogPage`, `Page`, `Ui`, `SlideSwitch`, `Toggle`, `NavBar`, `Chevrons`, `res/values*/themes.xml`; no `SkipService`, só o que a tela lê (`running`, `onState`, `TAP_LINE`, `FALL_LINE`, `DOUBLE_TAP_MS`, `SLOW_MAX_MS`). O que os requisitos e o quadro de quedas mostram vem de `Sistema` e `Quedas` (skill `verificar-servico`).
 - Prova: `.github/workflows/ui-proof.yml` (compila o APK debug e sobe um emulador API 34, Pixel 6) e `tools/ui-proof/roteiro.sh` (percorre as telas, confere textos pela árvore do `uiautomator`, tira prints e grava um vídeo). `tools/ui-proof/alvo.py` acha um texto na árvore e devolve onde tocar.
 - Regras visuais: `DESIGN.md`.
 
@@ -32,6 +32,7 @@ description: "Verifica a interface do RenanSkip (abas Início, Gesto e Registro,
 
 ## Casos de borda
 - Tela nova ou texto mudado: atualize as conferências do `roteiro.sh` no mesmo commit (elas procuram o texto exato; `--parte` aceita um trecho).
+- Economia de energia sem a liberação da bateria, queda do serviço e o quadro de quedas não passam pelo `roteiro.sh`: quem os provoca e fotografa é o job `emulador` do `ci.yml` (`2-depois-da-queda.png`, `3-registro.png`, `4-economia-sem-liberacao.png`; skill `verificar-servico`). Autostart ligado ou desligado só existe no HyperOS: no emulador a linha fica só com "Abrir".
 - Estado "Parado" (serviço encerrado pelo sistema) e selo "Atualizar · X" não aparecem no roteiro: o emulador não mata o serviço sozinho e a versão de teste (`0.0.9999`) é sempre a mais nova.
 - O `uiautomator dump` desiste quando a tela não sossega; o roteiro tenta 3 vezes e só aceita leitura nova. Animação em laço que redesenha sem parar volta a quebrar isso (os laços usam `Ui.Loop`, que descansa entre as passadas).
 

@@ -29,3 +29,8 @@ Margem lateral 22dp. Cantos: controles e selos em pílula; cartões 26dp; leitur
 
 ## Texto
 Curto, direto, pt-BR. O título diz o estado ("Ligado."), a linha de baixo diz o efeito. Sem subtítulo que repete o título; no máximo uma linha secundária por bloco. Botão é verbo ("Liberar", "Reiniciar", "Copiar").
+
+Requisito: selo, nome e botão. A nota embaixo do nome só aparece quando diz o que está errado ou o que fazer na tela que o botão abre; em erro, a nota fica vermelha. Requisito em dia não tem nota.
+
+## Registro
+Quedas do serviço num quadro no topo (âmbar se houve queda em 24 h, neutro se são antigas), uma por linha. Na linha do tempo, a etiqueta diz o que importa: lima "duplo", âmbar "lento", vermelha "queda". O que vem depois do primeiro " · " de um evento desce para uma linha apagada.

@@ -15,6 +15,12 @@ O modo "segurar" com o ouvinte de toque longo do sistema (`setOnVolumeKeyLongPre
 
 A tentativa com `MediaSession` remota (v0.0.3–v0.0.5) não recebeu as teclas no HyperOS com a tela bloqueada e foi descartada.
 
+## Serviço vivo com economia de energia
+O HyperOS encerra apps em segundo plano, mais ainda com a economia de energia ligada. O que o app faz:
+- **Vigia:** com a bateria liberada, um alarme a cada 10 a 18 min religa o serviço se o processo morreu. Não cobre a "parada forçada" do sistema: nela o Android apaga os alarmes e o serviço só volta quando o app é aberto.
+- **Quedas:** ao voltar, o serviço lê do Android por que o processo morreu (Android 11+) e mostra na aba Registro a hora, o motivo e quanto tempo ficou parado. A linha "serviço iniciou" diz quem religou (`via app`, `vigia`, `sistema`, `boot` ou `atualização`) e o estado da economia, da bateria e do Autostart.
+- **Requisitos:** a tela avisa quando a economia está ligada sem a bateria liberada, lê o Autostart do HyperOS e abre direto as telas de Autostart e de economia do app.
+
 ## Build e instalação
 ```bash
 JAVA_HOME=~/dev/jdk17 ./gradlew assembleDebug
@@ -30,7 +36,8 @@ Chave local: `~/.android-keys/renanskip-release.keystore` (+ `.password`). Sem e
 
 ## No celular (HyperOS/MIUI)
 1. Abra o app, ative e permita notificações.
-2. "Liberar bateria" → Sem restrições.
-3. Configurações do app → Autostart ligado.
+2. "Bateria sem restrições" → Liberar.
+3. "Economia do HyperOS" → Abrir → Sem restrições. Na tela de recentes, segure o app e trave (cadeado).
+4. "Autostart" → Abrir → ligado.
 
 Ajuste fino de sensibilidade: constantes `REPEAT_MS` e `REPEATS_TO_FIRE` em `SkipService.java`.
